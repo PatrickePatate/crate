@@ -9,6 +9,7 @@ import { useCollection } from "../composables/useCollection";
 import { theme } from "../composables/useTheme";
 import { useSelection } from "../composables/useSelection";
 import { coverSrc } from "../lib/cover";
+import { listen } from "@tauri-apps/api/event";
 
 const { state } = useCollection();
 const count = computed(() => state.all.length);
@@ -17,12 +18,26 @@ const { shown } = useSelection();
 const tint = computed(() => coverSrc(shown.value?.cover_path ?? null));
 const now = ref(new Date());
 let timer: number | undefined;
-onMounted(() => (timer = window.setInterval(() => (now.value = new Date()), 1000)));
-onUnmounted(() => window.clearInterval(timer));
+// Rejoue le fondu à chaque ouverture (la fenêtre est cachée, pas démontée).
+const root = ref<HTMLElement>();
+let unlisten: (() => void) | undefined;
+onMounted(async () => {
+  timer = window.setInterval(() => (now.value = new Date()), 1000);
+  unlisten = await listen("palette-shown", () =>
+    root.value?.getAnimations().forEach((a) => {
+      a.cancel();
+      a.play();
+    }),
+  );
+});
+onUnmounted(() => {
+  window.clearInterval(timer);
+  unlisten?.();
+});
 </script>
 
 <template>
-  <div class="overlay dot-grid" @mousedown.self="hideOverlay()">
+  <div ref="root" class="overlay dot-grid" @mousedown.self="hideOverlay()">
     <div class="tint layer" :style="{ backgroundImage: tint ? `url(&quot;${tint}&quot;)` : 'none', opacity: tint ? undefined : 0 }" />
     <div class="scanlines layer" />
     <div class="vignette layer" />
@@ -83,7 +98,7 @@ onUnmounted(() => window.clearInterval(timer));
   align-items: start;
   gap: 20px;
   padding: 8vh 20px 40px;
-  animation: fade 0.15s ease-out;
+  animation: fade 0.2s ease-out;
 }
 .layer {
   position: absolute;

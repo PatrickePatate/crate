@@ -20,7 +20,10 @@ pub fn toggle_overlay(app: &AppHandle) {
         let _ = w.emit("overlay-hidden", ());
     } else {
         // Overlay : couvre tout l'écran courant (fenêtre transparente, sans bordure).
-        if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+        if cfg!(target_os = "linux") {
+            // Mappée directement en plein écran : pas d'agrandissement visible après l'affichage.
+            let _ = w.set_fullscreen(true);
+        } else if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
             let _ = w.set_position(*m.position());
             let _ = w.set_size(*m.size());
         }
@@ -66,13 +69,30 @@ async fn portal_listen(app: AppHandle, trigger: String) -> Result<(), ashpd::Err
         eprintln!("enregistrement auprès du portail : {e}");
     }
     let gs = GlobalShortcuts::new().await?;
-    let session = gs.create_session(Default::default()).await?;
-    let shortcut = NewShortcut::new("toggle-palette", "Ouvrir la palette Crate")
-        .preferred_trigger(trigger.as_str());
-    let bound = gs
-        .bind_shortcuts(&session, &[shortcut], None, Default::default())
-        .await?
-        .response()?;
+    // Après un redémarrage rapide (hot reload), le portail peut laisser la demande sans
+    // réponse : on recrée la session plutôt que d'attendre indéfiniment.
+    let mut attempt = 0;
+    let (session, bound) = loop {
+        attempt += 1;
+        let session = gs.create_session(Default::default()).await?;
+        let shortcut = NewShortcut::new("toggle-palette", "Ouvrir la palette Crate")
+            .preferred_trigger(trigger.as_str());
+        let shortcuts = [shortcut];
+        let req = gs.bind_shortcuts(&session, &shortcuts, None, Default::default());
+        // Long délai : la première fois, GNOME attend que l'utilisateur confirme la touche.
+        match tokio::time::timeout(std::time::Duration::from_secs(60), req).await {
+            Ok(r) => break (session, r?.response()?),
+            Err(_) if attempt < 3 => {
+                eprintln!("raccourci global : pas de réponse du portail, nouvel essai");
+                let _ = session.close().await;
+            }
+            Err(_) => {
+                eprintln!("raccourci global : le portail ne répond pas, redémarre Crate");
+                return Ok(());
+            }
+        }
+    };
+    let _keep_alive = session;
     let desc = bound.shortcuts().first().map(|s| s.trigger_description().to_string());
     *app.state::<ActiveShortcut>().0.lock().unwrap() = desc;
 
