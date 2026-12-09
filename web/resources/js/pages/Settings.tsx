@@ -1,4 +1,4 @@
-import { Form, usePage } from '@inertiajs/react';
+import { Form, router, usePage } from '@inertiajs/react';
 
 import Layout from '../components/Layout';
 
@@ -9,11 +9,21 @@ interface Props {
 }
 
 export default function Settings({ invitations, has_token, server_url }: Props) {
-    const { api_token } = usePage().flash;
+    const page = usePage();
+    const { api_token } = page.flash;
+    const theme = String(page.props.theme ?? 'jazz');
 
     return (
         <Layout title="Réglages">
             <div className="panel">
+                <section>
+                    <h2>Thème</h2>
+                    <p className="note">Le même sur cette page et dans tes Crate de bureau branchés au serveur.</p>
+                    <select value={theme} onChange={(e) => router.put('/profile', { theme: e.target.value }, { preserveScroll: true })} aria-label="Thème">
+                        <option value="jazz">Jazz (coffee table)</option>
+                        <option value="telemetry">Télémétrie</option>
+                    </select>
+                </section>
                 <section>
                     <h2>App Crate de bureau</h2>
                     <p className="note">

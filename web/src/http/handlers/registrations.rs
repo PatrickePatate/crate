@@ -37,6 +37,7 @@ pub async fn store(
         email: &form.email,
         email_verified_at: laravel::now(),
         password: &form.password,
+        theme: "jazz",
     })
     .await?;
 

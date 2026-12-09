@@ -16,6 +16,7 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     #[serde(skip)]
     pub api_token: Option<String>,
+    pub theme: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -30,6 +31,7 @@ impl UserFactory {
             email: fake.unique().email(),
             email_verified_at: laravel::now(),
             password: "password",
+            theme: "jazz",
         })
     }
 
@@ -37,3 +39,5 @@ impl UserFactory {
         self.state(|user, _| user.email_verified_at(None::<Timestamp>))
     }
 }
+
+pub const THEMES: [&str; 2] = ["jazz", "telemetry"];

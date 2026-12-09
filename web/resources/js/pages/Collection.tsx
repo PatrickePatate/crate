@@ -263,6 +263,8 @@ function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
     const [release, setRelease] = useState<Release | null>(null);
     const [adding, setAdding] = useState(false);
     const [round, setRound] = useState(0);
+    const [quick, setQuick] = useState(() => localStorage.getItem('crate-quick-add') === '1');
+    useEffect(() => localStorage.setItem('crate-quick-add', quick ? '1' : '0'), [quick]);
 
     useEffect(() => {
         if (!camera || release) return;
@@ -307,7 +309,7 @@ function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
                 isBarcode ? `/discogs/barcode/${digits}` : `/discogs/search?q=${encodeURIComponent(raw.trim())}`,
             );
             if (!isBarcode) setCode(raw);
-            if (isBarcode && found.length === 1) return preview(found[0].id);
+            if (isBarcode && found.length === 1) return quick ? quickAdd(found[0]) : preview(found[0].id);
             setResults(found);
             setNote(found.length ? '' : 'Aucun pressage trouvé.');
         } catch (e) {
@@ -323,6 +325,24 @@ function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
         } catch (e) {
             setNote((e as Error).message);
         }
+    }
+
+    function quickAdd(hit: SearchResult) {
+        if (owned.some((v) => v.discogs_id === hit.id)) {
+            setNote(`${hit.title} : déjà dans ta collection.`);
+            return setTimeout(() => setRound((r) => r + 1), 1500);
+        }
+        setNote(`Ajout de ${hit.title}…`);
+        router.post(`/discogs/releases/${hit.id}`, {}, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                setCode('');
+                setNote(`✓ ${hit.title} ajouté. Disque suivant…`);
+                setRound((r) => r + 1);
+            },
+            onError: () => setNote('Ajout impossible.'),
+        });
     }
 
     function again() {
@@ -403,6 +423,10 @@ function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
                     />
                     <button>Chercher</button>
                 </form>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                    <input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} />
+                    Ajout direct : un code-barres sans ambiguïté est ajouté sans aperçu
+                </label>
                 {note && <p className="note">{note}</p>}
                 {results.length > 0 && (
                     <ul className="results">

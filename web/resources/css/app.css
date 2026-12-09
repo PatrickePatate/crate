@@ -20,7 +20,7 @@ main { padding: 8px 16px 40px; }
 .card { cursor: pointer; }
 .card img, .card .blank { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--panel); display: block; }
 .card b { display: block; margin-top: 6px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card span { color: var(--muted); font-size: 12px; }
+.card span { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg { color: var(--muted); text-align: center; padding: 40px 0; }
 dialog { background: var(--panel); color: var(--text); border: 0; border-radius: 12px; max-width: 420px; width: 92vw; padding: 0; }
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }
@@ -55,3 +55,11 @@ nav a:hover, .link:hover { color: var(--text); }
 .panel h2 { margin: 0; font: italic 600 20px Georgia, "Fraunces", serif; }
 code.secret { display: block; word-break: break-all; background: var(--bg); padding: 10px; border-radius: 8px; }
 label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+a { color: var(--accent); }
+:root[data-theme="telemetry"] { --bg: #07080a; --panel: #0d0f12; --text: #f4f4f5; --muted: #71717a; --accent: #ff3b3b; font-family: "JetBrains Mono", ui-monospace, monospace; }
+:root[data-theme="telemetry"] header { background: rgb(7 8 10 / 0.92); }
+:root[data-theme="telemetry"] h1, :root[data-theme="telemetry"] h2 { font: 600 20px ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; }
+:root[data-theme="telemetry"] :is(input, select, button, .ghost) { border-color: rgb(255 255 255 / 0.1); border-radius: 2px; }
+:root[data-theme="telemetry"] button:not(.ghost):not(.link) { color: #07080a; }
+:root[data-theme="telemetry"] .card img, :root[data-theme="telemetry"] .card .blank, :root[data-theme="telemetry"] dialog { border-radius: 2px; }
+@media (max-width: 520px) { .top { flex-direction: column; gap: 6px; } nav { gap: 12px; } }

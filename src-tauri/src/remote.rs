@@ -22,6 +22,13 @@ pub fn normalize_url(url: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
+/// Réglages du compte sur le serveur.
+#[derive(Debug, serde::Deserialize)]
+pub struct Profile {
+    pub theme: String,
+    pub spotify_client_id: Option<String>,
+}
+
 impl Remote {
     async fn send<T: DeserializeOwned>(&self, http: &Client, method: Method, path: &str, query: Option<&VinylFilters>, body: Option<Value>) -> Result<Option<T>, String> {
         let mut req = http.request(method, format!("{}/api{path}", self.url)).bearer_auth(&self.token);
@@ -39,6 +46,14 @@ impl Remote {
             s if s >= 400 => Err(format!("Serveur Crate ({s}) : {}", res.text().await.unwrap_or_default())),
             _ => res.json().await.map(Some).map_err(|e| format!("Serveur Crate : réponse illisible ({e})")),
         }
+    }
+
+    pub async fn me(&self, http: &Client) -> Result<Option<Profile>, String> {
+        self.send(http, Method::GET, "/me", None, None).await
+    }
+
+    pub async fn set_theme(&self, http: &Client, theme: &str) -> Result<(), String> {
+        self.send::<Value>(http, Method::PUT, "/me", None, Some(serde_json::json!({ "theme": theme }))).await.map(|_| ())
     }
 
     /// Les pochettes du serveur sont des chemins relatifs (`/covers/42.jpg`).

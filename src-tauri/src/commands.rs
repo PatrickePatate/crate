@@ -289,7 +289,7 @@ pub struct SpotifyStatus {
 pub async fn spotify_status(state: State<'_, AppState>) -> Result<SpotifyStatus, String> {
     let cfg = config::load(&state.config_path)?;
     Ok(SpotifyStatus {
-        client_id_set: cfg.spotify_client_id.is_some_and(|c| !c.trim().is_empty()),
+        client_id_set: spotify_client_id(&state).await?.is_some(),
         connected: secrets::read(&Keyring, secrets::SPOTIFY_REFRESH, &cfg.spotify_refresh_token).is_some(),
         redirect_uri: spotify::REGISTERED_REDIRECT_URI,
     })
@@ -315,10 +315,8 @@ pub async fn set_spotify_client_id(state: State<'_, AppState>, client_id: String
 #[tauri::command]
 pub async fn spotify_connect(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let cfg = config::load(&state.config_path)?;
-    let client_id = cfg
-        .spotify_client_id
-        .filter(|c| !c.is_empty())
+    let client_id = spotify_client_id(&state)
+        .await?
         .ok_or("Renseigne d'abord le Client ID Spotify (Réglages : Spotify).")?;
     let pkce = spotify::pkce()?;
     let (listener, port) = spotify::listen()?;
@@ -336,6 +334,21 @@ pub async fn spotify_connect(app: AppHandle, state: State<'_, AppState>) -> Resu
     config::save(&state.config_path, &cfg)?;
     *state.spotify_token.lock().map_err(|e| e.to_string())? = Some((tokens.access, tokens.expires_at));
     Ok(())
+}
+
+/// Le Client ID local, sinon celui de l'app Spotify partagée par le serveur Crate (gardé ensuite).
+async fn spotify_client_id(state: &AppState) -> Result<Option<String>, String> {
+    let mut cfg = config::load(&state.config_path)?;
+    if let Some(id) = cfg.spotify_client_id.clone().filter(|c| !c.trim().is_empty()) {
+        return Ok(Some(id));
+    }
+    let Some(remote) = remote_of(state)? else { return Ok(None) };
+    let shared = remote.me(&state.http).await.ok().flatten().and_then(|p| p.spotify_client_id);
+    if let Some(id) = &shared {
+        cfg.spotify_client_id = Some(id.clone());
+        config::save(&state.config_path, &cfg)?;
+    }
+    Ok(shared)
 }
 
 #[tauri::command]
@@ -593,4 +606,19 @@ pub async fn push_local_to_server(app: AppHandle, state: State<'_, AppState>) ->
         let _ = app.emit("import-progress", ImportProgress { done: i + 1, total, current });
     }
     Ok(sent)
+}
+
+/// Thème du compte sur le serveur (None hors connexion au serveur).
+#[tauri::command]
+pub async fn server_theme(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let Some(remote) = remote_of(&state)? else { return Ok(None) };
+    Ok(remote.me(&state.http).await?.map(|p| p.theme))
+}
+
+#[tauri::command]
+pub async fn set_server_theme(state: State<'_, AppState>, theme: String) -> Result<(), String> {
+    match remote_of(&state)? {
+        Some(remote) => remote.set_theme(&state.http, &theme).await,
+        None => Ok(()),
+    }
 }

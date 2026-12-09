@@ -12,7 +12,12 @@ export function useToast(): [string | null, (text: string) => void] {
 }
 
 export default function Layout({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {
-    const { toast } = usePage().flash;
+    const page = usePage();
+    const { toast } = page.flash;
+    const theme = String(page.props.theme ?? 'jazz');
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+    }, [theme]);
     const [text, show] = useToast();
     useEffect(() => {
         if (typeof toast === 'string') show(toast);
@@ -28,6 +33,7 @@ export default function Layout({ title, extra, children }: { title: string; extr
                     </h1>
                     <nav>
                         <Link href="/">Collection</Link>
+                        <Link href="/install">Installer</Link>
                         <Link href="/settings">Réglages</Link>
                         <Form action="/logout" method="post">
                             <button className="link">Déconnexion</button>

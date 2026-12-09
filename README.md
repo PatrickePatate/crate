@@ -3,6 +3,19 @@
 App desktop (Linux, Windows, macOS) pour feuilleter et écouter sa collection de vinyles.
 Tauri 2 (Rust) + Vue 3 (TypeScript) + Vite, SQLite en local, API Discogs et Spotify appelées côté Rust.
 
+![Palette et platine, thème Jazz](docs/screens/desktop-palette.jpg)
+
+| Mur de pochettes | Thème Télémétrie |
+| --- | --- |
+| ![Collection en mur de pochettes](docs/screens/desktop-collection.jpg) | ![Thème Télémétrie](docs/screens/desktop-telemetry.jpg) |
+
+Le serveur (`web/`) partage la collection de chaque compte avec n'importe quel navigateur :
+
+| Collection | Fiche | Téléphone |
+| --- | --- | --- |
+| ![Collection web](docs/screens/web-collection.jpg) | ![Fiche d'un disque](docs/screens/web-detail.jpg) | ![Sur téléphone](docs/screens/web-mobile.jpg) |
+| ![Installer le client de bureau](docs/screens/web-install.jpg) | ![Thème Télémétrie sur le web](docs/screens/web-telemetry.jpg) | |
+
 ## Installation
 
 Prérequis : [Rust](https://rustup.rs/) et Node.js, plus les dépendances système Tauri
@@ -115,6 +128,13 @@ La base SQLite et les pochettes vivent dans le volume `crate-storage`.
   palette « Réglages : serveur Crate », adresse puis jeton (gardé dans le trousseau).
   « Serveur : envoyer ma collection locale » recopie ta collection (pochettes comprises) ;
   « revenir à la collection locale » se débranche sans rien effacer.
+- **Spotify partagé** : mets `SPOTIFY_CLIENT_ID` (une app du dashboard Spotify, redirect
+  `http://127.0.0.1:43821/callback`) dans `.env` : les Crate branchés au serveur l'utilisent,
+  personne d'autre n'a d'app à créer. Tant que l'app Spotify est en « Development mode »,
+  ajoute chaque ami dans « User Management » (25 comptes max).
+- **Thème** : choisi dans la palette ou dans « Réglages » de la page web, il suit le compte.
+- **Installer le client** : page « Installer » (Windows, macOS, Linux), alimentée par les
+  versions GitHub que publie `.github/workflows/release.yml` à chaque tag `v*`.
 - **Scan depuis le téléphone** : « Scanner » lit le code-barres au dos d'une pochette
   (caméra sur Chrome Android ; saisie des chiffres ailleurs), affiche le pressage
   Discogs, puis « Ajouter à ma collection ». Nécessite `DISCOGS_TOKEN` dans `.env`.

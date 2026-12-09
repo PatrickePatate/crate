@@ -75,3 +75,15 @@ async fn remote_cover_urls_must_come_from_discogs(app: Application) -> laravel::
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_theme_follows_the_account(app: Application) -> laravel::Result<()> {
+    user_with_token("emma-token-0123456789").await?;
+
+    app.get("/api/me").token("emma-token-0123456789").await.assert_ok().assert_json_path("theme", "jazz");
+    app.put("/api/me").token("emma-token-0123456789").json(json!({ "theme": "neon" })).await.assert_status(422);
+    app.put("/api/me").token("emma-token-0123456789").json(json!({ "theme": "telemetry" })).await.assert_ok();
+    app.get("/api/me").token("emma-token-0123456789").await.assert_json_path("theme", "telemetry");
+
+    Ok(())
+}

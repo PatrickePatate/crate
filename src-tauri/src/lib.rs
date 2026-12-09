@@ -129,6 +129,8 @@ pub fn run() {
             commands::set_autostart,
             commands::spotify_status,
             commands::set_spotify_client_id,
+            commands::server_theme,
+            commands::set_server_theme,
             commands::spotify_connect,
             commands::spotify_disconnect,
             commands::spotify_find_albums,

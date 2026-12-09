@@ -9,7 +9,7 @@ import { useCollection } from "../composables/useCollection";
 import StatsView from "./StatsView.vue";
 import { coverSrc } from "../lib/cover";
 import { preview, useSelection } from "../composables/useSelection";
-import { THEMES, theme } from "../composables/useTheme";
+import { THEMES, syncThemeFromServer, theme } from "../composables/useTheme";
 import { control, hideOverlay, stopPolling, nowPlaying, refreshNowPlaying, refreshStatus, startPolling, status as spotify } from "../composables/useSpotify";
 
 interface Item {
@@ -624,6 +624,7 @@ function saveServer() {
   if (!text.value.trim() || !serverToken.value.trim()) return;
   attempt("Connexion au serveur Crate…", async () => {
     await api.setServer(text.value, serverToken.value);
+    void syncThemeFromServer();
     serverToken.value = "";
     await refreshSettings();
     await load();
