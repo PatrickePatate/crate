@@ -1,15 +1,23 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
+import { IconCheck, IconDisc, IconDownload, IconLogout, IconSettings, Vinyl } from './ui';
+
 export function useToast(): [string | null, (text: string) => void] {
     const [text, setText] = useState<string | null>(null);
     useEffect(() => {
         if (!text) return;
-        const timer = setTimeout(() => setText(null), 2500);
+        const timer = setTimeout(() => setText(null), 3000);
         return () => clearTimeout(timer);
     }, [text]);
     return [text, setText];
 }
+
+const NAV = [
+    { href: '/', label: 'Collection', Icon: IconDisc },
+    { href: '/install', label: 'Installer', Icon: IconDownload },
+    { href: '/settings', label: 'Réglages', Icon: IconSettings },
+];
 
 export default function Layout({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {
     const page = usePage();
@@ -23,27 +31,44 @@ export default function Layout({ title, extra, children }: { title: string; extr
         if (typeof toast === 'string') show(toast);
     }, [toast, show]);
 
+    const path = page.url.split('?')[0];
+    const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
+
     return (
         <>
             <Head title={title} />
-            <header>
+            <header className="app">
                 <div className="top">
-                    <h1>
+                    <Link href="/" className="brand">
+                        <Vinyl size={26} />
                         Crate {extra && <small>{extra}</small>}
-                    </h1>
-                    <nav>
-                        <Link href="/">Collection</Link>
-                        <Link href="/install">Installer</Link>
-                        <Link href="/settings">Réglages</Link>
-                        <Form action="/logout" method="post">
-                            <button className="link">Déconnexion</button>
-                        </Form>
+                    </Link>
+                    <nav className="navlinks" aria-label="Navigation">
+                        {NAV.map((n) => (
+                            <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined}>
+                                {n.label}
+                            </Link>
+                        ))}
                     </nav>
+                    <Form action="/logout" method="post">
+                        <button className="icon-btn" title="Déconnexion" aria-label="Déconnexion">
+                            <IconLogout />
+                        </button>
+                    </Form>
                 </div>
             </header>
             <main>{children}</main>
+            <nav className="tabbar" aria-label="Navigation mobile">
+                {NAV.map(({ href, label, Icon }) => (
+                    <Link key={href} href={href} aria-current={active(href) ? 'page' : undefined}>
+                        <Icon size={22} />
+                        {label}
+                    </Link>
+                ))}
+            </nav>
             {text && (
-                <div className="toast" role="status">
+                <div className="toast" role="status" key={text}>
+                    <IconCheck />
                     {text}
                 </div>
             )}

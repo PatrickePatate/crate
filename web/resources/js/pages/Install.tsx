@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import Layout from '../components/Layout';
+import { CopyButton, IconApple, IconDownload, IconLinux, IconWindows } from '../components/ui';
 
 interface Asset {
     name: string;
@@ -26,6 +27,8 @@ const NOTES: Record<Os, string> = {
     linux: '.deb pour Debian/Ubuntu (sudo apt install ./Crate_*.deb), .rpm pour Fedora, ou l’AppImage (chmod +x puis lancer).',
 };
 
+const ICONS = { windows: IconWindows, macos: IconApple, linux: IconLinux };
+
 function detect(): Os {
     const ua = navigator.userAgent;
     if (/Windows/i.test(ua)) return 'windows';
@@ -40,50 +43,51 @@ export default function Install(props: Props) {
     return (
         <Layout title="Installer Crate">
             <div className="panel">
+                <h1>Crate pour ton ordinateur</h1>
                 <section>
-                    <h2>Crate pour ton ordinateur</h2>
                     <p className="note">
                         Ta collection au bout d’un raccourci clavier, avec la lecture Spotify.
-                        {props.version && ` Version ${props.version}.`}
+                        {props.version && <> <span className="badge accent">v{props.version}</span></>}
                     </p>
-                    <div className="row" role="tablist">
-                        {(Object.keys(LABELS) as Os[]).map((o) => (
-                            <button key={o} role="tab" aria-selected={o === os} className={o === os ? '' : 'ghost'} style={{ flex: 1 }} onClick={() => setOs(o)}>
-                                {LABELS[o]}
-                            </button>
-                        ))}
+                    <div className="seg" role="tablist" aria-label="Système">
+                        {(Object.keys(LABELS) as Os[]).map((o) => {
+                            const Icon = ICONS[o];
+                            return (
+                                <button key={o} type="button" role="tab" aria-selected={o === os} onClick={() => setOs(o)}>
+                                    <Icon />
+                                    {LABELS[o]}
+                                </button>
+                            );
+                        })}
                     </div>
                     {assets.length ? (
-                        <ul className="results">
+                        <div style={{ display: 'grid', gap: 8 }}>
                             {assets.map((a) => (
-                                <li key={a.url} style={{ cursor: 'auto' }}>
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                        <b style={{ wordBreak: 'break-all' }}>{a.name}</b>
-                                    </div>
-                                    <a href={a.url}>
-                                        <button>Télécharger</button>
-                                    </a>
-                                </li>
+                                <div className="dl-card" key={a.url}>
+                                    <span className="ico"><IconDownload /></span>
+                                    <span>{a.name}</span>
+                                    <a href={a.url} className="btn sm">Télécharger</a>
+                                </div>
                             ))}
-                        </ul>
+                        </div>
                     ) : (
                         <p className="note">
                             Pas encore de paquet {LABELS[os]} publié : voir <a href={props.releases_url}>les versions sur GitHub</a>.
                         </p>
                     )}
-                    <p className="note">{NOTES[os]}</p>
+                    <p className="help">{NOTES[os]}</p>
                 </section>
                 <section>
                     <h2>Brancher ta collection</h2>
-                    <ol style={{ listStyle: 'decimal', paddingLeft: 20, display: 'grid', gap: 6 }}>
-                        <li style={{ display: 'list-item' }}>Ouvre Crate avec son raccourci (Super+Alt+V par défaut), puis la palette.</li>
-                        <li style={{ display: 'list-item' }}>
-                            « Réglages : serveur Crate » : adresse <code>{props.server_url}</code>.
+                    <ol className="stepper">
+                        <li>Ouvre Crate avec son raccourci (Super+Alt+V par défaut), puis la palette.</li>
+                        <li>
+                            « Réglages : serveur Crate », adresse <code>{props.server_url}</code> <CopyButton text={props.server_url} />
                         </li>
-                        <li style={{ display: 'list-item' }}>
+                        <li>
                             Colle ton jeton (page <a href="/settings">Réglages</a> → « Créer mon jeton »).
                         </li>
-                        <li style={{ display: 'list-item' }}>Spotify se connecte avec l’app du serveur : rien à créer de ton côté.</li>
+                        <li>Spotify se connecte avec l’app du serveur : rien à créer de ton côté.</li>
                     </ol>
                 </section>
             </div>

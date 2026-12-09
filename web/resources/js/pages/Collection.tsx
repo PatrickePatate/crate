@@ -1,50 +1,21 @@
-import { router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import '../../css/collection.css';
+import Detail from '../components/collection/Detail';
+import Scanner from '../components/collection/Scanner';
+import type { Vinyl } from '../components/collection/types';
+import { Cover, Icon } from '../components/collection/ui';
 import Layout from '../components/Layout';
 
-interface Track {
-    position: string;
-    title: string;
-    duration: string;
-}
-
-interface Vinyl {
-    id: number;
-    discogs_id: number;
-    artist: string;
-    title: string;
-    year: number | null;
-    label: string | null;
-    genres: string[];
-    cover_path: string | null;
-    tracklist: Track[];
-    purchase_date: string | null;
-    condition: string | null;
-    notes: string | null;
-    added_at: string;
-}
-
-interface Release {
-    id: number;
-    artist: string;
-    title: string;
-    year: number | null;
-    label: string | null;
-    genres: string[];
-    cover_image: string | null;
-    tracklist: Track[];
-}
-
-interface SearchResult {
-    id: number;
-    title: string;
-    year: number | null;
-    thumb: string | null;
-    format: string;
-}
-
 type Sort = 'added_at' | 'artist' | 'year';
+type View = 'grid' | 'list';
+
+const SORTS: [Sort, string][] = [
+    ['added_at', 'Récents'],
+    ['artist', 'Artiste'],
+    ['year', 'Année'],
+];
 
 const sorters: Record<Sort, (a: Vinyl, b: Vinyl) => number> = {
     added_at: (a, b) => b.added_at.localeCompare(a.added_at) || b.id - a.id,
@@ -52,401 +23,198 @@ const sorters: Record<Sort, (a: Vinyl, b: Vinyl) => number> = {
     year: (a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.artist.localeCompare(b.artist, 'fr'),
 };
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+
 export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; discogs: boolean }) {
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<Sort>('added_at');
-    const [open, setOpen] = useState<Vinyl | null>(null);
+    const [genre, setGenre] = useState<string | null>(null);
+    const [openId, setOpenId] = useState<number | null>(null);
     const [scanning, setScanning] = useState(false);
+    const [view, setView] = useState<View>(() => (localStorage.getItem('crate-view') === 'list' ? 'list' : 'grid'));
+    const search = useRef<HTMLInputElement>(null);
+    useEffect(() => localStorage.setItem('crate-view', view), [view]);
+
+    // "/" focuses the search unless the user is already typing or a dialog is open.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            const t = e.target as HTMLElement;
+            if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || t.closest('input,textarea,select,dialog,[contenteditable]')) return;
+            e.preventDefault();
+            search.current?.focus();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
+
+    const stats = useMemo(() => {
+        const counts = new Map<string, number>();
+        vinyls.forEach((v) => v.genres.forEach((g) => counts.set(g, (counts.get(g) ?? 0) + 1)));
+        const genres = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
+        return {
+            genres,
+            artists: new Set(vinyls.map((v) => v.artist.toLowerCase())).size,
+            decades: new Set(vinyls.filter((v) => v.year).map((v) => Math.floor(v.year! / 10) * 10)).size,
+        };
+    }, [vinyls]);
 
     const shown = useMemo(() => {
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
         return vinyls
             .filter((v) => {
+                if (genre && !v.genres.includes(genre)) return false;
                 const hay = [v.artist, v.title, v.label, v.year, ...v.genres].join(' ').toLowerCase();
                 return words.every((w) => hay.includes(w));
             })
             .sort(sorters[sort]);
-    }, [vinyls, query, sort]);
+    }, [vinyls, query, sort, genre]);
 
-    return (
-        <Layout title="Ma collection" extra={`${vinyls.length} disque${vinyls.length > 1 ? 's' : ''}`}>
-            <div className="bar" style={{ marginBottom: 16 }}>
-                <input
-                    type="search"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Artiste, titre, label, année, genre…"
-                    aria-label="Rechercher dans la collection"
-                />
-                {discogs && (
-                    <button className="scan-btn" type="button" onClick={() => setScanning(true)}>
-                        Scanner
-                    </button>
-                )}
-                <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Trier">
-                    <option value="added_at">Récents</option>
-                    <option value="artist">Artiste</option>
-                    <option value="year">Année</option>
-                </select>
-            </div>
-            <div className="grid">
-                {shown.map((v) => (
-                    <div
-                        key={v.id}
-                        className="card"
-                        tabIndex={0}
-                        role="button"
-                        aria-label={`${v.artist} — ${v.title}`}
-                        onClick={() => setOpen(v)}
-                        onKeyDown={(e) => e.key === 'Enter' && setOpen(v)}
-                    >
-                        {v.cover_path ? <img src={v.cover_path} alt="" loading="lazy" /> : <div className="blank" />}
-                        <b>{v.title}</b>
-                        <span>
-                            {v.artist}
-                            {v.year ? ` · ${v.year}` : ''}
-                        </span>
-                    </div>
-                ))}
-            </div>
-            {shown.length === 0 && <p className="msg">Aucun disque.</p>}
-            {open && <Detail vinyl={open} onClose={() => setOpen(null)} />}
-            {scanning && <Scanner owned={vinyls} onClose={() => setScanning(false)} />}
-        </Layout>
+    const open = vinyls.find((v) => v.id === openId) ?? null;
+    const filtered = query.trim() !== '' || genre !== null;
+    const reset = () => {
+        setQuery('');
+        setGenre(null);
+        search.current?.focus();
+    };
+    const scanBtn = discogs && (
+        <button type="button" className="cx-btn primary cx-scan-cta" onClick={() => setScanning(true)}>
+            <Icon.scan /> Scanner un disque
+        </button>
     );
-}
-
-function Modal({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-    const ref = useRef<HTMLDialogElement>(null);
-    useEffect(() => ref.current?.showModal(), []);
-    return (
-        <dialog ref={ref} onClose={onClose}>
-            {children}
-        </dialog>
-    );
-}
-
-function Facts({ rows }: { rows: [string, unknown][] }) {
-    return (
-        <dl>
-            {rows
-                .filter(([, x]) => x)
-                .map(([k, x]) => (
-                    <div key={k} style={{ display: 'contents' }}>
-                        <dt>{k}</dt>
-                        <dd style={{ margin: 0 }}>{String(x)}</dd>
-                    </div>
-                ))}
-        </dl>
-    );
-}
-
-function Tracks({ tracks }: { tracks: Track[] }) {
-    return (
-        <ol>
-            {tracks.map((t, i) => (
-                <li key={i}>
-                    <em>{t.position}</em>
-                    <span style={{ flex: 1 }}>{t.title}</span>
-                    <span>{t.duration}</span>
-                </li>
-            ))}
-        </ol>
-    );
-}
-
-const CONDITIONS = ['M', 'NM', 'VG+', 'VG', 'G+', 'G', 'F', 'P'];
-
-function Detail({ vinyl: v, onClose }: { vinyl: Vinyl; onClose: () => void }) {
-    const [editing, setEditing] = useState(false);
-    const [form, setForm] = useState({
-        condition: v.condition ?? '',
-        purchase_date: v.purchase_date ?? '',
-        notes: v.notes ?? '',
-    });
-    const ref = useRef<HTMLDialogElement>(null);
-    const close = () => ref.current?.close();
-
-    function save(e: React.FormEvent) {
-        e.preventDefault();
-        router.patch(`/vinyls/${v.id}`, form, { preserveScroll: true, onSuccess: close });
-    }
-
-    function remove() {
-        if (!confirm(`Retirer « ${v.title} » de ta collection ?`)) return;
-        router.delete(`/vinyls/${v.id}`, { preserveScroll: true, onSuccess: close });
-    }
-
-    useEffect(() => ref.current?.showModal(), []);
 
     return (
-        <dialog ref={ref} onClose={onClose}>
-            {v.cover_path && <img src={v.cover_path} alt="" />}
-            <div className="body">
-                <span style={{ color: 'var(--muted)' }}>{v.artist}</span>
-                <h2>{v.title}</h2>
-                {editing ? (
-                    <form onSubmit={save} style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-                        <label>
-                            État
-                            <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
-                                <option value="">—</option>
-                                {CONDITIONS.map((c) => (
-                                    <option key={c}>{c}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <label>
-                            Acheté le
-                            <input type="date" value={form.purchase_date} onChange={(e) => setForm({ ...form, purchase_date: e.target.value })} />
-                        </label>
-                        <label>
-                            Notes
-                            <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-                        </label>
-                        <div className="row">
-                            <button style={{ flex: 1 }}>Enregistrer</button>
-                            <button type="button" className="ghost" style={{ flex: 1 }} onClick={() => setEditing(false)}>
-                                Annuler
-                            </button>
+        <Layout title="Ma collection" extra={plural(vinyls.length, 'disque')}>
+            <div className="cx cx-page">
+                <section className="cx-hero" aria-label="Ma collection">
+                    <div className="cx-hero-top">
+                        <div>
+                            <h2 className="cx-count">
+                                {vinyls.length} <span>{vinyls.length > 1 ? 'disques' : 'disque'}</span>
+                            </h2>
+                            {vinyls.length > 0 && (
+                                <ul className="cx-stats">
+                                    <li>{plural(stats.artists, 'artiste')}</li>
+                                    {stats.genres[0] && <li>Surtout {stats.genres[0][0]}</li>}
+                                    {stats.decades > 0 && <li>{plural(stats.decades, 'décennie')}</li>}
+                                </ul>
+                            )}
                         </div>
-                    </form>
+                        {scanBtn}
+                    </div>
+
+                    {vinyls.length > 0 && (
+                        <>
+                            <div className="cx-search">
+                                <Icon.search />
+                                <input
+                                    ref={search}
+                                    type="text"
+                                    role="searchbox"
+                                    value={query}
+                                    onChange={(e) => setQuery(e.target.value)}
+                                    onKeyDown={(e) => e.key === 'Escape' && query && setQuery('')}
+                                    placeholder="Artiste, titre, genre…"
+                                    aria-label="Rechercher dans la collection"
+                                    aria-keyshortcuts="/"
+                                    autoComplete="off"
+                                />
+                                {query ? (
+                                    <button type="button" className="cx-clear" aria-label="Effacer la recherche" onClick={() => { setQuery(''); search.current?.focus(); }}>
+                                        <Icon.close />
+                                    </button>
+                                ) : (
+                                    <kbd aria-hidden="true">/</kbd>
+                                )}
+                            </div>
+
+                            <div className="cx-controls">
+                                <div className="cx-seg" role="group" aria-label="Trier par">
+                                    {SORTS.map(([k, label]) => (
+                                        <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)}>
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="cx-seg icons" role="group" aria-label="Affichage">
+                                    <button type="button" aria-pressed={view === 'grid'} aria-label="Grille" onClick={() => setView('grid')}>
+                                        <Icon.grid />
+                                    </button>
+                                    <button type="button" aria-pressed={view === 'list'} aria-label="Liste" onClick={() => setView('list')}>
+                                        <Icon.list />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {stats.genres.length > 1 && (
+                                <div className="cx-chips" role="group" aria-label="Filtrer par genre">
+                                    {stats.genres.map(([g, n]) => (
+                                        <button key={g} type="button" aria-pressed={genre === g} onClick={() => setGenre(genre === g ? null : g)}>
+                                            {g} <small>{n}</small>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </>
+                    )}
+                </section>
+
+                {vinyls.length === 0 ? (
+                    <div className="cx-empty">
+                        <div className="cx-disc big" aria-hidden="true" />
+                        <h3>Ta caisse est vide</h3>
+                        <p>{discogs ? 'Scanne le code-barres d’un disque pour commencer ta collection.' : 'Ajoute tes disques depuis l’application de bureau, qui scanne les codes-barres.'}</p>
+                        {discogs ? scanBtn : (
+                            <Link href="/install" className="cx-btn primary">
+                                <Icon.download /> Installer l’application
+                            </Link>
+                        )}
+                    </div>
+                ) : shown.length === 0 ? (
+                    <div className="cx-empty">
+                        <div className="cx-disc big" aria-hidden="true" />
+                        <h3>Aucun disque ne correspond</h3>
+                        <p>Rien pour {query.trim() ? `« ${query.trim()} »` : ''}{query.trim() && genre ? ' en ' : ''}{genre ?? ''}.</p>
+                        <button type="button" className="cx-btn primary" onClick={reset}>
+                            Réinitialiser les filtres
+                        </button>
+                    </div>
                 ) : (
                     <>
-                        <Facts
-                            rows={[
-                                ['Label', v.label],
-                                ['Année', v.year],
-                                ['Genre', v.genres.join(', ')],
-                                ['État', v.condition],
-                                ['Acheté', v.purchase_date],
-                                ['Notes', v.notes],
-                            ]}
-                        />
-                        <Tracks tracks={v.tracklist} />
-                        <div className="row">
-                            <button className="ghost" style={{ flex: 1 }} onClick={() => setEditing(true)}>
-                                Modifier
-                            </button>
-                            <button className="ghost" style={{ flex: 1 }} onClick={remove}>
-                                Retirer
-                            </button>
-                        </div>
-                        <form method="dialog" className="row">
-                            <button style={{ flex: 1 }}>Fermer</button>
-                        </form>
+                        {filtered && (
+                            <p className="cx-result-count" role="status">
+                                {plural(shown.length, 'résultat')} sur {vinyls.length}
+                                <button type="button" className="cx-link" onClick={reset}>Tout afficher</button>
+                            </p>
+                        )}
+                        <ul className={`cx-${view}`}>
+                            {shown.map((v) => (
+                                <li key={v.id}>
+                                    <button type="button" className="cx-item" onClick={() => setOpenId(v.id)} aria-label={`${v.artist}, ${v.title}${v.year ? `, ${v.year}` : ''}`}>
+                                        <span className="cx-sleeve">
+                                            <span className="cx-disc" aria-hidden="true" />
+                                            <Cover src={v.cover_path} name={v.artist} />
+                                        </span>
+                                        <span className="cx-meta">
+                                            <b>{v.title}</b>
+                                            <span>{v.artist}</span>
+                                        </span>
+                                        <span className="cx-year">{v.year ?? ''}</span>
+                                        {v.genres[0] && <span className="cx-genre">{v.genres[0]}</span>}
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
                     </>
                 )}
-            </div>
-        </dialog>
-    );
-}
 
-async function getJson<T>(path: string): Promise<T> {
-    const res = await fetch(path, { headers: { Accept: 'application/json' } });
-    if (!res.ok) throw new Error((await res.text()) || `Erreur ${res.status}`);
-    return res.json() as Promise<T>;
-}
-
-declare class BarcodeDetector {
-    constructor(options: { formats: string[] });
-    detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>;
-}
-
-/** Scan, then a Discogs preview: looking adds nothing, only the button does. */
-function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
-    const camera = 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
-    const video = useRef<HTMLVideoElement>(null);
-    const [code, setCode] = useState('');
-    const [note, setNote] = useState('');
-    const [results, setResults] = useState<SearchResult[]>([]);
-    const [release, setRelease] = useState<Release | null>(null);
-    const [adding, setAdding] = useState(false);
-    const [round, setRound] = useState(0);
-    const [quick, setQuick] = useState(() => localStorage.getItem('crate-quick-add') === '1');
-    useEffect(() => localStorage.setItem('crate-quick-add', quick ? '1' : '0'), [quick]);
-
-    useEffect(() => {
-        if (!camera || release) return;
-        let stream: MediaStream | null = null;
-        let stopped = false;
-        (async () => {
-            try {
-                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-                if (stopped || !video.current) return;
-                video.current.srcObject = stream;
-                await video.current.play();
-                const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-                const tick = async () => {
-                    if (stopped || !video.current) return;
-                    const [hit] = await detector.detect(video.current).catch(() => []);
-                    if (hit) {
-                        navigator.vibrate?.(60);
-                        void lookup(hit.rawValue);
-                    } else setTimeout(tick, 250);
-                };
-                void tick();
-            } catch (e) {
-                setNote(`Caméra indisponible (${(e as Error).message}) : tape le code.`);
-            }
-        })();
-        return () => {
-            stopped = true;
-            stream?.getTracks().forEach((t) => t.stop());
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [camera, release, round]);
-
-    async function lookup(raw: string) {
-        const digits = raw.replace(/\s/g, '');
-        setCode(digits);
-        setResults([]);
-        const isBarcode = /^\d{8,14}$/.test(digits);
-        if (!isBarcode && raw.trim().length < 2) return setNote('Tape un code-barres ou un artiste et un titre.');
-        setNote(`Recherche de « ${raw.trim()} » sur Discogs…`);
-        try {
-            const found = await getJson<SearchResult[]>(
-                isBarcode ? `/discogs/barcode/${digits}` : `/discogs/search?q=${encodeURIComponent(raw.trim())}`,
-            );
-            if (!isBarcode) setCode(raw);
-            if (isBarcode && found.length === 1) return quick ? quickAdd(found[0]) : preview(found[0].id);
-            setResults(found);
-            setNote(found.length ? '' : 'Aucun pressage trouvé.');
-        } catch (e) {
-            setNote((e as Error).message);
-        }
-    }
-
-    async function preview(id: number) {
-        setNote('Chargement de la fiche…');
-        try {
-            setRelease(await getJson<Release>(`/discogs/releases/${id}`));
-            setNote('');
-        } catch (e) {
-            setNote((e as Error).message);
-        }
-    }
-
-    function quickAdd(hit: SearchResult) {
-        if (owned.some((v) => v.discogs_id === hit.id)) {
-            setNote(`${hit.title} : déjà dans ta collection.`);
-            return setTimeout(() => setRound((r) => r + 1), 1500);
-        }
-        setNote(`Ajout de ${hit.title}…`);
-        router.post(`/discogs/releases/${hit.id}`, {}, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                setCode('');
-                setNote(`✓ ${hit.title} ajouté. Disque suivant…`);
-                setRound((r) => r + 1);
-            },
-            onError: () => setNote('Ajout impossible.'),
-        });
-    }
-
-    function again() {
-        setRelease(null);
-        setResults([]);
-        setCode('');
-        setNote('');
-        setRound((r) => r + 1);
-    }
-
-    function add(r: Release) {
-        setAdding(true);
-        router.post(`/discogs/releases/${r.id}`, {}, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: again,
-            onError: () => setNote('Ajout impossible.'),
-            onFinish: () => setAdding(false),
-        });
-    }
-
-    if (release) {
-        const isOwned = owned.some((v) => v.discogs_id === release.id);
-        return (
-            <Modal onClose={onClose}>
-                {release.cover_image && <img src={release.cover_image} alt="" referrerPolicy="no-referrer" />}
-                <div className="body">
-                    <span style={{ color: 'var(--muted)' }}>{release.artist}</span>
-                    <h2>{release.title}</h2>
-                    <Facts rows={[['Label', release.label], ['Année', release.year], ['Genre', release.genres.join(', ')]]} />
-                    <Tracks tracks={release.tracklist} />
-                    {isOwned ? (
-                        <p className="note">Déjà dans ta collection.</p>
-                    ) : (
-                        <button style={{ width: '100%' }} disabled={adding} onClick={() => add(release)}>
-                            Ajouter à ma collection
-                        </button>
-                    )}
-                    {note && <p className="note">{note}</p>}
-                    <div className="row">
-                        <button className="ghost" style={{ flex: 1 }} onClick={again}>
-                            Scanner un autre disque
-                        </button>
-                        <form method="dialog" style={{ flex: 1, display: 'flex' }}>
-                            <button className="ghost" style={{ flex: 1 }}>
-                                Fermer
-                            </button>
-                        </form>
-                    </div>
-                </div>
-            </Modal>
-        );
-    }
-
-    return (
-        <Modal onClose={onClose}>
-            {camera && <video ref={video} playsInline muted />}
-            <div className="body">
-                <h2>Ajouter un disque</h2>
-                <p className="note">
-                    {camera
-                        ? 'Vise le code-barres au dos de la pochette, ou tape ses chiffres (ou artiste et titre).'
-                        : 'Tape les chiffres du code-barres, ou artiste et titre.'}
-                </p>
-                <form
-                    className="row"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        void lookup(code);
-                    }}
-                >
-                    <input
-                        value={code}
-                        onChange={(e) => setCode(e.target.value)}
-                        autoComplete="off"
-                        placeholder="0602547288219 ou Miles Davis Kind of Blue"
-                        aria-label="Code-barres ou recherche"
-                    />
-                    <button>Chercher</button>
-                </form>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-                    <input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} />
-                    Ajout direct : un code-barres sans ambiguïté est ajouté sans aperçu
-                </label>
-                {note && <p className="note">{note}</p>}
-                {results.length > 0 && (
-                    <ul className="results">
-                        {results.map((r) => (
-                            <li key={r.id} onClick={() => void preview(r.id)}>
-                                {r.thumb ? <img src={r.thumb} alt="" referrerPolicy="no-referrer" /> : <div className="blank" />}
-                                <div>
-                                    <b>{r.title}</b>
-                                    <span>{[r.year, r.format].filter(Boolean).join(' · ')}</span>
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                <form method="dialog" className="row">
-                    <button className="ghost" style={{ flex: 1 }}>
-                        Fermer
+                {discogs && (
+                    <button type="button" className="cx-fab" onClick={() => setScanning(true)}>
+                        <Icon.scan /> Scanner
                     </button>
-                </form>
+                )}
+                {open && <Detail key={open.id} vinyl={open} onClose={() => setOpenId(null)} />}
+                {scanning && <Scanner owned={vinyls} onClose={() => setScanning(false)} />}
             </div>
-        </Modal>
+        </Layout>
     );
 }
