@@ -1,0 +1,9 @@
+**/target
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+web/storage
+web/public/build
+server/data
+dist

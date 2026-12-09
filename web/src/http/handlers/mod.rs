@@ -1,0 +1,11 @@
+pub mod api_tokens;
+pub mod collection;
+pub mod covers;
+pub mod discogs_barcodes;
+pub mod discogs_releases;
+pub mod invitations;
+pub mod registrations;
+pub mod sessions;
+pub mod settings;
+pub mod vinyl_spotify;
+pub mod vinyls;

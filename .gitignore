@@ -27,6 +27,4 @@ dist-ssr
 config.local.json
 
 # Serveur
-server/target
-server/data
-server/.env
+web/target

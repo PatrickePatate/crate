@@ -93,49 +93,40 @@ ouvert sur au moins un appareil.
 - macOS : `macOSPrivateApi` est activé pour la transparence de l'overlay (incompatible
   avec une publication sur le Mac App Store).
 
-## Serveur (collection partagée entre appareils)
+## Serveur (comptes et collections partagés entre appareils)
 
-`crate-server` garde la collection (base + pochettes) sur une machine à toi : VPS, NAS,
-Raspberry Pi… Tes Crate de bureau s'y branchent, et son adresse ouverte dans n'importe
-quel navigateur (téléphone compris) affiche la collection en lecture.
+`web/` est une app [Laravel Rust](https://laravel.com/rust) : chaque compte a sa
+collection, consultable depuis n'importe quel navigateur (téléphone compris) et
+branchable sur les Crate de bureau. L'inscription se fait sur invitation.
+
+Avec Traefik (réseau Docker externe, HTTPS par Traefik), depuis `web/` :
 
 ```bash
-docker build -f server/Dockerfile -t crate-server .
-docker run -d --name crate -p 8787:8787 -v crate-data:/data \
-  -e CRATE_TOKEN="$(openssl rand -hex 24)" crate-server
-docker logs crate   # le jeton n'y est pas : garde celui que tu as généré
+cp deploy.env.example .env      # APP_KEY, APP_URL, CRATE_HOST, réseau Traefik…
+docker compose up -d --build
+docker compose exec crate crate invite   # lien d'inscription du premier compte
 ```
 
-Avec Traefik (réseau Docker externe, HTTPS par Traefik) : depuis `server/`,
-`cp .env.example .env`, remplis `CRATE_HOST` et `CRATE_TOKEN` (et le nom du réseau,
-de l'entrypoint et du certresolver s'ils diffèrent chez toi), puis
-`docker compose up -d --build`. La collection vit dans le volume `crate-data`.
+La base SQLite et les pochettes vivent dans le volume `crate-storage`.
 
-Sans Docker : `cargo run --release --manifest-path server/Cargo.toml` avec les variables
-`CRATE_TOKEN` (obligatoire, 16 caractères min.), `CRATE_DATA` (`./data`) et
-`CRATE_ADDR` (`0.0.0.0:8787`).
-
-- **HTTPS** : le serveur parle HTTP ; mets-le derrière un reverse proxy, par exemple
-  Caddy (`crate.exemple.fr { reverse_proxy localhost:8787 }`), ou garde-le sur ton
-  réseau privé (Tailscale…). Le jeton passe dans chaque requête : pas de HTTP en clair
-  sur Internet.
-- **Brancher Crate** : palette → « Réglages : serveur Crate », adresse puis jeton. Le
-  jeton va dans le trousseau. « Serveur : envoyer ma collection locale » recopie ta
-  collection actuelle (pochettes comprises) ; « revenir à la collection locale » se
-  débranche sans rien effacer.
-- **Navigateur** : ouvre l'adresse du serveur et saisis le jeton une fois (gardé dans
-  ce navigateur).
+- **Inviter** : page « Réglages » → « Créer un lien d'invitation ». Chaque lien crée un
+  seul compte.
+- **Brancher Crate** : « Réglages » de la page web → « Créer mon jeton », puis dans la
+  palette « Réglages : serveur Crate », adresse puis jeton (gardé dans le trousseau).
+  « Serveur : envoyer ma collection locale » recopie ta collection (pochettes comprises) ;
+  « revenir à la collection locale » se débranche sans rien effacer.
 - **Scan depuis le téléphone** : « Scanner » lit le code-barres au dos d'une pochette
-  (caméra sur Chrome Android ; saisie des chiffres ailleurs, Safari iPhone compris),
-  affiche le pressage Discogs, puis « Ajouter à ma collection ». Nécessite
-  `DISCOGS_TOKEN` dans l'environnement du serveur.
-- **Sécurité** : l'API exige le jeton ; les pochettes (`/covers/…`) sont publiques
-  pour pouvoir s'afficher dans une page. Le serveur ne télécharge que des pochettes
-  `i.discogs.com`.
+  (caméra sur Chrome Android ; saisie des chiffres ailleurs), affiche le pressage
+  Discogs, puis « Ajouter à ma collection ». Nécessite `DISCOGS_TOKEN` dans `.env`.
+- **Sécurité** : l'API (`/api/…`) exige le jeton du compte (stocké haché) ; un compte
+  ne voit que sa collection. Les pochettes (`/covers/…`) sont publiques pour s'afficher
+  dans une page. Le serveur ne télécharge que des pochettes `i.discogs.com`.
+
+En local : `cd web && npm install && laravel migrate && npm run dev` (port 8000).
 
 ## Tests
 
-Serveur : `cargo test --manifest-path server/Cargo.toml`.
+Serveur : `cd web && cargo test`.
 
 ```sh
 cd src-tauri && cargo test

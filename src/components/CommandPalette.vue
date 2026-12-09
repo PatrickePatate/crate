@@ -763,7 +763,7 @@ onMounted(() => {
       </div>
       <div class="prompt">
         <span class="caret">›</span>
-        <input v-model="serverToken" type="password" autocomplete="off" placeholder="Jeton (CRATE_TOKEN) puis ⏎" aria-label="Jeton du serveur Crate" :disabled="!!busy" />
+        <input v-model="serverToken" type="password" autocomplete="off" placeholder="Jeton (Réglages de la page web) puis ⏎" aria-label="Jeton du serveur Crate" :disabled="!!busy" />
       </div>
       <p class="help">
         Avec un serveur, ta collection vit sur lui et se partage entre tes Crate et n'importe quel navigateur (ouvre son adresse).

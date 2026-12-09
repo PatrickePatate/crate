@@ -1,0 +1,77 @@
+use app::http::guards::ApiTokens;
+use app::models::{User, Vinyl};
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+
+async fn user_with_token(token: &str) -> laravel::Result<User> {
+    let mut user = User::factory().create().await?;
+    update!(user { api_token: ApiTokens::hash(token) }).await?;
+    Ok(user)
+}
+
+#[laravel::test]
+async fn the_api_needs_a_valid_token(app: Application) -> laravel::Result<()> {
+    user_with_token("right-token-0123456789").await?;
+
+    app.get("/api/vinyls").header("accept", "application/json").await.assert_unauthorized();
+    app.get("/api/vinyls").token("wrong").await.assert_unauthorized();
+    app.get("/api/vinyls").token("right-token-0123456789").await.assert_ok().assert_json_count(0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn each_account_only_sees_and_changes_its_own_records(app: Application) -> laravel::Result<()> {
+    let alice = user_with_token("alice-token-0123456789").await?;
+    user_with_token("bruno-token-0123456789").await?;
+    let theirs = create!(Vinyl::factory() { user: &alice, discogs_id: 42i64 }).await?;
+
+    app.get("/api/vinyls").token("bruno-token-0123456789").await.assert_json_count(0);
+    app.get(&format!("/api/vinyls/{}", theirs.id)).token("bruno-token-0123456789").await.assert_not_found();
+    app.delete(&format!("/api/vinyls/{}", theirs.id)).token("bruno-token-0123456789").await.assert_not_found();
+
+    // Same Discogs release in two collections is fine; twice in one is not...
+    let record = json!({ "discogs_id": 42, "artist": "Miles Davis", "title": "Kind of Blue", "year": 1959, "label": null,
+        "genres": ["Jazz"], "cover_path": null, "tracklist": [], "purchase_date": null, "condition": null, "notes": null });
+    app.post("/api/vinyls").token("bruno-token-0123456789").json(record.clone()).await.assert_created();
+    app.post("/api/vinyls").token("bruno-token-0123456789").json(record).await.assert_status(409);
+
+    app.get("/api/vinyls").token("alice-token-0123456789").await.assert_json_count(1).assert_json_path("0.id", theirs.id);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn updates_are_partial_and_empty_strings_clear(app: Application) -> laravel::Result<()> {
+    let user = user_with_token("carla-token-0123456789").await?;
+    let vinyl = create!(Vinyl::factory() { user: &user, notes: "rayé", condition: "VG" }).await?;
+
+    app.patch(&format!("/api/vinyls/{}", vinyl.id))
+        .token("carla-token-0123456789")
+        .json(json!({ "notes": "", "label": "Blue Note" }))
+        .await
+        .assert_ok()
+        .assert_ok()
+        .assert_json_path("label", "Blue Note")
+        .assert_json_path("condition", "VG")
+        .assert_json_path("notes", serde_json::Value::Null);
+
+    assert_eq!(Vinyl::find_or_fail(vinyl.id).await?.notes, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn remote_cover_urls_must_come_from_discogs(app: Application) -> laravel::Result<()> {
+    user_with_token("dora-token-0123456789").await?;
+
+    app.post("/api/vinyls")
+        .token("dora-token-0123456789")
+        .json(json!({ "discogs_id": 7, "artist": "A", "title": "T", "year": null, "label": null, "genres": [],
+            "cover_path": null, "tracklist": [], "purchase_date": null, "condition": null, "notes": null,
+            "cover_url": "http://169.254.169.254/latest" }))
+        .await
+        .assert_bad_request();
+
+    Ok(())
+}
