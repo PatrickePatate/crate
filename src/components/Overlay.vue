@@ -22,11 +22,19 @@ let timer: number | undefined;
 const root = ref<HTMLElement>();
 let unlisten: (() => void) | undefined;
 let unlistenHidden: (() => void) | undefined;
+let unlistenClosing: (() => void) | undefined;
 onMounted(async () => {
   timer = window.setInterval(() => (now.value = new Date()), 1000);
   // Caché dès la fermeture : à la réouverture, rien ne s'affiche avant que la taille soit stable.
+  // Fermeture : animation inverse (200 ms, CLOSE_MS côté Rust) avant que la fenêtre soit cachée.
+  unlistenClosing = await listen("overlay-closing", () => {
+    root.value?.classList.remove("opening");
+    root.value?.classList.add("closing");
+  });
   unlistenHidden = await listen("overlay-hidden", () => {
-    if (root.value) root.value.style.visibility = "hidden";
+    if (!root.value) return;
+    root.value.style.visibility = "hidden";
+    root.value.classList.remove("closing");
   });
   unlisten = await listen("palette-shown", async () => {
     const el = root.value;
@@ -63,6 +71,7 @@ onUnmounted(() => {
   window.clearInterval(timer);
   unlisten?.();
   unlistenHidden?.();
+  unlistenClosing?.();
 });
 </script>
 
@@ -199,6 +208,15 @@ onUnmounted(() => {
   from {
     background-color: transparent;
   }
+}
+.overlay.closing {
+  animation: veil 0.18s ease-in reverse forwards;
+}
+.closing .layer {
+  animation: fade 0.18s ease-in reverse forwards;
+}
+.closing .col {
+  animation: rise 0.16s ease-in reverse forwards;
 }
 .overlay.opening {
   animation: veil 0.25s ease-out;

@@ -35,8 +35,9 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
-                    let _ = window.hide();
-                    let _ = tauri::Emitter::emit(window, "overlay-hidden", ());
+                    if let Some(w) = window.app_handle().get_webview_window("main") {
+                        shortcut::hide(&w);
+                    }
                 }
             }
         })

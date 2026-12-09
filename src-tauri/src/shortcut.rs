@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -13,10 +14,24 @@ pub fn is_wayland() -> bool {
     cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
-/// Cache l'overlay et prévient l'interface (qui masque son contenu pour la prochaine ouverture).
+/// Durée de l'animation de fermeture jouée par l'interface (voir Overlay.vue).
+const CLOSE_MS: u64 = 200;
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// Ferme l'overlay : l'interface joue son animation, puis la fenêtre, devenue entièrement
+/// transparente, est cachée (l'animation de fermeture de GNOME ne montre alors rien).
 pub fn hide<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
-    let _ = w.hide();
-    let _ = w.emit("overlay-hidden", ());
+    if CLOSING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = w.emit("overlay-closing", ());
+    let w = w.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(CLOSE_MS));
+        let _ = w.hide();
+        let _ = w.emit("overlay-hidden", ());
+        CLOSING.store(false, Ordering::SeqCst);
+    });
 }
 
 pub fn toggle_overlay(app: &AppHandle) {
