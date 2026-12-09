@@ -12,9 +12,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// URI à déclarer dans le dashboard Spotify. Sans port : pour une adresse loopback,
-/// Spotify accepte le port choisi au moment de l'autorisation (RFC 8252), donc pas de conflit.
-pub const REGISTERED_REDIRECT_URI: &str = "http://127.0.0.1/callback";
+/// Le dashboard Spotify refuse une URI loopback sans port (« not secure ») malgré sa doc :
+/// port fixe, peu courant pour limiter les conflits.
+pub const REDIRECT_PORT: u16 = 43821;
+/// URI à déclarer dans le dashboard Spotify.
+pub const REGISTERED_REDIRECT_URI: &str = "http://127.0.0.1:43821/callback";
 
 pub fn redirect_uri(port: u16) -> String {
     format!("http://127.0.0.1:{port}/callback")
@@ -75,9 +77,10 @@ pub fn parse_callback(request_line: &str, expected_state: &str) -> Result<String
     get("code").ok_or_else(|| "code OAuth absent".into())
 }
 
-/// Ouvre l'écoute du callback sur un port libre choisi par le système.
+/// Ouvre l'écoute du callback sur le port déclaré dans le dashboard Spotify.
 pub fn listen() -> Result<(TcpListener, u16), String> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("Connexion Spotify : écoute locale impossible : {e}"))?;
+    let listener = TcpListener::bind(("127.0.0.1", REDIRECT_PORT))
+        .map_err(|e| format!("Connexion Spotify : port {REDIRECT_PORT} déjà utilisé ({e}). Ferme l'appli qui l'occupe puis réessaie."))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     Ok((listener, port))
@@ -352,9 +355,10 @@ mod tests {
         );
         let p = pkce().unwrap();
         assert!(p.verifier.len() >= 43 && p.verifier.len() <= 128);
-        let url = authorize_url("cid", &p, &redirect_uri(49152));
+        let url = authorize_url("cid", &p, &redirect_uri(REDIRECT_PORT));
         assert!(url.contains("code_challenge_method=S256"));
-        assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback"));
+        // Doit être exactement l'URI déclarée dans le dashboard.
+        assert_eq!(redirect_uri(REDIRECT_PORT), REGISTERED_REDIRECT_URI);
     }
 
     #[test]

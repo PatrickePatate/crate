@@ -58,11 +58,11 @@ Crate pilote ton appli Spotify (ordinateur, téléphone…) via Spotify Connect 
 Web Playback SDK n'est pas utilisable dans le webview Linux (pas de Widevine).
 
 1. Crée une app sur https://developer.spotify.com/dashboard (API : **Web API**).
-2. Ajoute la Redirect URI : `http://127.0.0.1/callback` (sans port : Crate choisit un
-   port libre à chaque connexion, ce que Spotify autorise pour une adresse locale).
+2. Ajoute la Redirect URI : `http://127.0.0.1:43821/callback` (le port est obligatoire :
+   le dashboard refuse une adresse locale sans port).
 3. Dans la palette : « Réglages : Spotify Client ID », colle le Client ID.
 4. Puis « Spotify : connecter » : ton navigateur s'ouvre pour autoriser Crate
-   (connexion PKCE, aucun secret stocké, aucun port fixe ; seul le refresh token est gardé dans la config).
+   (connexion PKCE, aucun secret stocké ; seul le refresh token est gardé dans la config).
 
 Ensuite, sur un disque ouvert : « Écouter sur Spotify » (l'album est retrouvé
 automatiquement puis mémorisé), « Écouter A1 · … » pour une piste, ou « Choisir

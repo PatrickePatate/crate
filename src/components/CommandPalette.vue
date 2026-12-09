@@ -583,7 +583,7 @@ onMounted(() => {
       </div>
       <p class="help">
         Crée une app sur developer.spotify.com/dashboard (API : Web API), ajoute la Redirect URI
-        <strong>{{ spotify?.redirect_uri ?? "http://127.0.0.1/callback" }}</strong>, puis copie son Client ID.
+        <strong>{{ spotify?.redirect_uri ?? "http://127.0.0.1:43821/callback" }}</strong>, puis copie son Client ID.
       </p>
     </template>
 
