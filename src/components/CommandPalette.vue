@@ -19,6 +19,8 @@ interface Item {
   hint?: string;
   vinylId?: number;
   danger?: boolean;
+  /** Miniature affichée à la place du carré (pochette Discogs). */
+  thumb?: string | null;
   run: () => void;
 }
 
@@ -217,6 +219,7 @@ const items = computed<Item[]>(() => {
         id: `discogs-${r.id}`,
         label: r.title,
         hint: [r.year, r.format].filter(Boolean).join(" · "),
+        thumb: r.thumb || r.cover_image,
         run: () => addFromDiscogs(r),
       }));
     case "condition":
@@ -551,7 +554,9 @@ onMounted(() => {
           @mousemove="active = i"
           @click="c.run()"
         >
-          <span class="sq">■</span>
+          <img v-if="c.thumb" class="thumb" :src="c.thumb" alt="" loading="lazy" referrerpolicy="no-referrer" />
+          <span v-else-if="mode === 'discogs'" class="thumb" />
+          <span v-else class="sq">■</span>
           <span class="lbl">{{ c.label }}</span>
           <span v-if="c.hint" class="hint">{{ c.hint }}</span>
         </li>
@@ -695,6 +700,15 @@ li {
 .sq {
   color: var(--ghost);
   font-size: 9px;
+}
+.thumb {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 3px;
+  background: var(--faint);
+  opacity: 0.9;
 }
 .lbl {
   flex: 1;
