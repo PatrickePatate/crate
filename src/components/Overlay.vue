@@ -35,11 +35,14 @@ onMounted(async () => {
     // invisible jusqu'à ce que sa taille ne bouge plus, sinon le contenu saute.
     el.style.visibility = "hidden";
     await new Promise<void>((done) => {
-      let settle = window.setTimeout(finish, 120);
+      // GNOME zoome la fenêtre à l'ouverture (~250 ms) : vide, ce zoom ne se voit pas ;
+      // le voile n'apparaît qu'ensuite, en fondu, à sa taille finale.
+      const start = Date.now();
+      let settle = window.setTimeout(finish, 300);
       const cap = window.setTimeout(finish, 800);
       const onResize = () => {
         window.clearTimeout(settle);
-        settle = window.setTimeout(finish, 120);
+        settle = window.setTimeout(finish, Math.max(120, 300 - (Date.now() - start)));
       };
       function finish() {
         window.clearTimeout(settle);
@@ -49,11 +52,11 @@ onMounted(async () => {
       }
       window.addEventListener("resize", onResize);
     });
+    // Retirer puis remettre la classe relance les animations (même déjà terminées).
+    el.classList.remove("opening");
+    void el.offsetWidth;
+    el.classList.add("opening");
     el.style.visibility = "";
-    el.getAnimations().forEach((a) => {
-      a.cancel();
-      a.play();
-    });
   });
 });
 onUnmounted(() => {
@@ -125,12 +128,13 @@ onUnmounted(() => {
   align-items: start;
   gap: 20px;
   padding: 8vh 20px 40px;
-  animation: fade 0.2s ease-out;
+
 }
 .layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
+
 }
 .tint {
   background-size: cover;
@@ -189,6 +193,27 @@ onUnmounted(() => {
   font-size: 10px;
   letter-spacing: 0.15em;
   pointer-events: none;
+}
+/* Le voile : fondu seul, à pleine taille. Les panneaux : léger zoom. */
+@keyframes veil {
+  from {
+    background-color: transparent;
+  }
+}
+.overlay.opening {
+  animation: veil 0.25s ease-out;
+}
+.opening .layer {
+  animation: fade 0.25s ease-out;
+}
+.opening .col {
+  animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 @keyframes fade {
   from {
