@@ -1,6 +1,8 @@
 # Crate derrière Traefik. Depuis server/ :
 #   cp .env.example .env   # puis remplis-le
 #   docker compose up -d --build
+name: crate
+
 services:
   crate:
     build:
