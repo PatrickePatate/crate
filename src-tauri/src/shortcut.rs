@@ -26,6 +26,10 @@ pub fn toggle_overlay(app: &AppHandle) {
             let _ = w.set_size(*m.size());
         }
         let _ = w.show();
+        // Sous Wayland, une taille demandée avant l'affichage peut être ignorée : on la redemande.
+        if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+            let _ = w.set_size(*m.size());
+        }
         let _ = w.set_focus();
         let _ = w.emit("palette-shown", ());
     }

@@ -31,7 +31,7 @@ onMounted(async () => {
     el.style.visibility = "hidden";
     if (window.innerWidth < screen.width - 1) {
       await new Promise<void>((done) => {
-        const t = window.setTimeout(done, 400);
+        const t = window.setTimeout(done, 800);
         window.addEventListener("resize", () => (window.clearTimeout(t), done()), { once: true });
       });
     }

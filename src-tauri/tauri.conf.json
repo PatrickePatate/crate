@@ -16,7 +16,7 @@
         "title": "Crate",
         "width": 1280,
         "height": 800,
-        "resizable": false,
+        "resizable": true,
         "decorations": false,
         "transparent": true,
         "shadow": false,
