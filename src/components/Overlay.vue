@@ -21,8 +21,13 @@ let timer: number | undefined;
 // Rejoue le fondu à chaque ouverture (la fenêtre est cachée, pas démontée).
 const root = ref<HTMLElement>();
 let unlisten: (() => void) | undefined;
+let unlistenHidden: (() => void) | undefined;
 onMounted(async () => {
   timer = window.setInterval(() => (now.value = new Date()), 1000);
+  // Caché dès la fermeture : à la réouverture, rien ne s'affiche avant que la taille soit stable.
+  unlistenHidden = await listen("overlay-hidden", () => {
+    if (root.value) root.value.style.visibility = "hidden";
+  });
   unlisten = await listen("palette-shown", async () => {
     const el = root.value;
     if (!el) return;
@@ -54,11 +59,12 @@ onMounted(async () => {
 onUnmounted(() => {
   window.clearInterval(timer);
   unlisten?.();
+  unlistenHidden?.();
 });
 </script>
 
 <template>
-  <div ref="root" class="overlay dot-grid" @mousedown.self="hideOverlay()">
+  <div ref="root" class="overlay dot-grid" style="visibility: hidden" @mousedown.self="hideOverlay()">
     <div class="tint layer" :style="{ backgroundImage: tint ? `url(&quot;${tint}&quot;)` : 'none', opacity: tint ? undefined : 0 }" />
     <div class="scanlines layer" />
     <div class="vignette layer" />

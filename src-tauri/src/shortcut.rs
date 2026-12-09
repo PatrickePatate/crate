@@ -13,11 +13,16 @@ pub fn is_wayland() -> bool {
     cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
+/// Cache l'overlay et prévient l'interface (qui masque son contenu pour la prochaine ouverture).
+pub fn hide<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
+    let _ = w.hide();
+    let _ = w.emit("overlay-hidden", ());
+}
+
 pub fn toggle_overlay(app: &AppHandle) {
     let Some(w) = app.get_webview_window("main") else { return };
     if w.is_visible().unwrap_or(false) {
-        let _ = w.hide();
-        let _ = w.emit("overlay-hidden", ());
+        hide(&w);
     } else {
         // Overlay : couvre l'écran courant (fenêtre transparente, sans bordure).
         // Linux : maximisée (garde la transparence, contrairement au plein écran sous GNOME),

@@ -36,6 +36,7 @@ pub fn run() {
                 if window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
+                    let _ = tauri::Emitter::emit(window, "overlay-hidden", ());
                 }
             }
         })

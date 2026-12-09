@@ -235,7 +235,7 @@ pub async fn set_shortcut(app: AppHandle, state: State<'_, AppState>, accel: Str
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.hide();
+        shortcut::hide(&w);
     }
 }
 
