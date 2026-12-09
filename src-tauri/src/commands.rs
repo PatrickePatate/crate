@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use tauri::State;
 
 use crate::models::*;
+use crate::remote::{self, Remote};
 use crate::secrets::{self, Keyring};
 use crate::{config, covers, db, discogs::DiscogsClient, shortcut, spotify};
 use tauri::{AppHandle, Emitter, Manager};
@@ -48,8 +49,26 @@ pub async fn discogs_release(state: State<'_, AppState>, id: i64) -> Result<crat
 async fn insert_release(state: &AppState, client: &DiscogsClient, input: NewVinyl) -> Result<Vinyl, String> {
     let rel = client.release(input.discogs_id).await?;
 
+    let mut record = NewVinylRecord {
+        discogs_id: rel.id,
+        artist: rel.artist,
+        title: rel.title,
+        year: rel.year,
+        label: rel.label,
+        genres: rel.genres,
+        cover_path: None,
+        tracklist: rel.tracklist,
+        purchase_date: input.purchase_date,
+        condition: input.condition,
+        notes: input.notes,
+    };
+    // Collection sur le serveur : il télécharge lui-même la pochette Discogs.
+    if let Some(r) = remote_of(state)? {
+        return r.insert(&state.http, &record, rel.cover_image.as_deref(), None).await;
+    }
+
     // Pochette téléchargée en cache local (un échec ne bloque pas l'ajout).
-    let cover_path = match &rel.cover_image {
+    record.cover_path = match &rel.cover_image {
         Some(url) => {
             let dest = covers::cover_path_for(&state.covers_dir, rel.id);
             if let Err(e) = covers::download(&state.http, url, &dest).await {
@@ -58,20 +77,6 @@ async fn insert_release(state: &AppState, client: &DiscogsClient, input: NewViny
             Some(dest.to_string_lossy().to_string())
         }
         None => None,
-    };
-
-    let record = NewVinylRecord {
-        discogs_id: rel.id,
-        artist: rel.artist,
-        title: rel.title,
-        year: rel.year,
-        label: rel.label,
-        genres: rel.genres,
-        cover_path,
-        tracklist: rel.tracklist,
-        purchase_date: input.purchase_date,
-        condition: input.condition,
-        notes: input.notes,
     };
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     db::insert(&conn, &record)
@@ -112,10 +117,8 @@ pub async fn import_discogs_collection(app: AppHandle, state: State<'_, AppState
         }
         page += 1;
     }
-    let known: std::collections::HashSet<i64> = {
-        let conn = state.db.lock().map_err(|e| e.to_string())?;
-        db::list(&conn, &VinylFilters::default())?.into_iter().map(|v| v.discogs_id).collect()
-    };
+    let known: std::collections::HashSet<i64> =
+        list(&state, &VinylFilters::default()).await?.into_iter().map(|v| v.discogs_id).collect();
     ids.retain(|id| !known.contains(id));
     ids.dedup();
     let total = ids.len();
@@ -141,14 +144,36 @@ pub async fn list_vinyls(
     state: State<'_, AppState>,
     filters: Option<VinylFilters>,
 ) -> Result<Vec<Vinyl>, String> {
+    list(&state, &filters.unwrap_or_default()).await
+}
+
+async fn list(state: &AppState, f: &VinylFilters) -> Result<Vec<Vinyl>, String> {
+    if let Some(r) = remote_of(state)? {
+        return r.list(&state.http, f).await;
+    }
     let conn = state.db.lock().map_err(|e| e.to_string())?;
-    db::list(&conn, &filters.unwrap_or_default())
+    db::list(&conn, f)
+}
+
+async fn get(state: &AppState, id: i64) -> Result<Option<Vinyl>, String> {
+    if let Some(r) = remote_of(state)? {
+        return r.get(&state.http, id).await;
+    }
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::get(&conn, id)
+}
+
+async fn store_spotify_album(state: &AppState, id: i64, album_id: Option<String>) -> Result<Option<Vinyl>, String> {
+    if let Some(r) = remote_of(state)? {
+        return r.set_spotify(&state.http, id, album_id).await;
+    }
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::set_spotify_album(&conn, id, album_id)
 }
 
 #[tauri::command]
 pub async fn get_vinyl(state: State<'_, AppState>, id: i64) -> Result<Option<Vinyl>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    db::get(&conn, id)
+    get(&state, id).await
 }
 
 #[tauri::command]
@@ -157,12 +182,18 @@ pub async fn update_vinyl(
     id: i64,
     update: VinylUpdate,
 ) -> Result<Option<Vinyl>, String> {
+    if let Some(r) = remote_of(&state)? {
+        return r.update(&state.http, id, &update).await;
+    }
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     db::update(&conn, id, &update)
 }
 
 #[tauri::command]
 pub async fn delete_vinyl(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    if let Some(r) = remote_of(&state)? {
+        return r.delete(&state.http, id).await;
+    }
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let existing = db::get(&conn, id)?;
     let removed = db::delete(&conn, id)?;
@@ -180,8 +211,7 @@ pub async fn set_spotify_album(
     id: i64,
     album_id: Option<String>,
 ) -> Result<Option<Vinyl>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    db::set_spotify_album(&conn, id, album_id)
+    store_spotify_album(&state, id, album_id).await
 }
 
 #[derive(serde::Serialize)]
@@ -358,14 +388,13 @@ async fn spotify_call(
     }
 }
 
-fn vinyl_or_err(state: &AppState, id: i64) -> Result<Vinyl, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    db::get(&conn, id)?.ok_or_else(|| format!("Vinyle {id} introuvable"))
+async fn vinyl_or_err(state: &AppState, id: i64) -> Result<Vinyl, String> {
+    get(state, id).await?.ok_or_else(|| format!("Vinyle {id} introuvable"))
 }
 
 #[tauri::command]
 pub async fn spotify_find_albums(state: State<'_, AppState>, id: i64) -> Result<Vec<spotify::AlbumMatch>, String> {
-    let v = vinyl_or_err(&state, id)?;
+    let v = vinyl_or_err(&state, id).await?;
     find_albums(&state, &v.artist, &v.title).await
 }
 
@@ -390,7 +419,7 @@ async fn find_albums(state: &AppState, artist: &str, title: &str) -> Result<Vec<
 /// Sans album associé, prend la meilleure correspondance et l'enregistre.
 #[tauri::command]
 pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32>) -> Result<Vinyl, String> {
-    let mut v = vinyl_or_err(&state, id)?;
+    let mut v = vinyl_or_err(&state, id).await?;
     let album_id = match v.spotify_album_id.clone() {
         Some(a) => a,
         None => {
@@ -398,8 +427,7 @@ pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32
             let best = spotify::best_match(&candidates, &v.artist, &v.title)
                 .ok_or_else(|| format!("Aucun album Spotify trouvé pour {} — {}", v.artist, v.title))?;
             let album_id = candidates[best].id.clone();
-            let conn = state.db.lock().map_err(|e| e.to_string())?;
-            v = db::set_spotify_album(&conn, id, Some(album_id.clone()))?.ok_or("Vinyle introuvable")?;
+            v = store_spotify_album(&state, id, Some(album_id.clone())).await?.ok_or("Vinyle introuvable")?;
             album_id
         }
     };
@@ -471,4 +499,98 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
     let launcher = app.autolaunch();
     if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
+}
+
+// ───────────── Serveur Crate ─────────────
+
+/// Serveur configuré (adresse + jeton) : la collection y vit à la place de la base locale.
+fn remote_of(state: &AppState) -> Result<Option<Remote>, String> {
+    let cfg = config::load(&state.config_path)?;
+    let Some(url) = cfg.server_url.clone() else { return Ok(None) };
+    let token = secrets::read(&Keyring, secrets::SERVER_TOKEN, &cfg.server_token)
+        .ok_or("Serveur Crate : jeton manquant (palette → « Réglages : serveur Crate »)")?;
+    Ok(Some(Remote { url, token }))
+}
+
+#[derive(serde::Serialize)]
+pub struct ServerStatus {
+    pub url: Option<String>,
+}
+
+#[tauri::command]
+pub fn get_server(state: State<'_, AppState>) -> Result<ServerStatus, String> {
+    Ok(ServerStatus { url: config::load(&state.config_path)?.server_url })
+}
+
+/// Vérifie l'adresse et le jeton auprès du serveur avant de les enregistrer.
+#[tauri::command]
+pub async fn set_server(state: State<'_, AppState>, url: String, token: String) -> Result<(), String> {
+    let url = remote::normalize_url(&url)?;
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err("Jeton vide".into());
+    }
+    let r = Remote { url: url.clone(), token: token.clone() };
+    r.list(&state.http, &VinylFilters::default()).await?;
+    let mut cfg = config::load(&state.config_path)?;
+    cfg.server_url = Some(url);
+    secrets::write(&Keyring, secrets::SERVER_TOKEN, Some(&token), &mut cfg.server_token);
+    config::save(&state.config_path, &cfg)
+}
+
+/// Revient à la collection locale (celle du serveur n'est pas touchée).
+#[tauri::command]
+pub fn disconnect_server(state: State<'_, AppState>) -> Result<(), String> {
+    let mut cfg = config::load(&state.config_path)?;
+    cfg.server_url = None;
+    secrets::write(&Keyring, secrets::SERVER_TOKEN, None, &mut cfg.server_token);
+    config::save(&state.config_path, &cfg)
+}
+
+/// Envoie au serveur les disques de la base locale qu'il n'a pas encore (pochettes comprises).
+#[tauri::command]
+pub async fn push_local_to_server(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    use base64::Engine;
+    let r = remote_of(&state)?.ok_or("Aucun serveur Crate configuré")?;
+    let on_server: std::collections::HashSet<i64> =
+        r.list(&state.http, &VinylFilters::default()).await?.into_iter().map(|v| v.discogs_id).collect();
+    let local: Vec<Vinyl> = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        db::list(&conn, &VinylFilters::default())?
+    };
+    let todo: Vec<Vinyl> = local.into_iter().filter(|v| !on_server.contains(&v.discogs_id)).collect();
+    let total = todo.len();
+    let mut sent = 0;
+    for (i, v) in todo.into_iter().enumerate() {
+        let cover = v
+            .cover_path
+            .as_deref()
+            .and_then(|p| std::fs::read(p).ok())
+            .map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+        let record = NewVinylRecord {
+            discogs_id: v.discogs_id,
+            artist: v.artist.clone(),
+            title: v.title.clone(),
+            year: v.year,
+            label: v.label,
+            genres: v.genres,
+            cover_path: None,
+            tracklist: v.tracklist,
+            purchase_date: v.purchase_date,
+            condition: v.condition,
+            notes: v.notes,
+        };
+        let current = match r.insert(&state.http, &record, None, cover).await {
+            Ok(added) => {
+                sent += 1;
+                if let Some(album) = v.spotify_album_id {
+                    let _ = r.set_spotify(&state.http, added.id, Some(album)).await;
+                }
+                format!("{} — {}", v.artist, v.title)
+            }
+            Err(e) => format!("{} — {} ignoré : {e}", v.artist, v.title),
+        };
+        let _ = app.emit("import-progress", ImportProgress { done: i + 1, total, current });
+    }
+    Ok(sent)
 }

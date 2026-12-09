@@ -25,3 +25,7 @@ dist-ssr
 
 # Secrets locaux (ne pas versionner)
 config.local.json
+
+# Serveur
+server/target
+server/data

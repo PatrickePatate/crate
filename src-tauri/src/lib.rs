@@ -4,6 +4,7 @@ mod covers;
 mod db;
 mod discogs;
 mod models;
+mod remote;
 mod secrets;
 mod shortcut;
 mod spotify;
@@ -50,7 +51,8 @@ pub fn run() {
             // Secrets encore en clair (anciennes versions) : déplacés vers le trousseau.
             if let Ok(mut cfg) = config::load(&config_path) {
                 let moved = secrets::migrate(&secrets::Keyring, secrets::DISCOGS_TOKEN, &mut cfg.discogs_token)
-                    | secrets::migrate(&secrets::Keyring, secrets::SPOTIFY_REFRESH, &mut cfg.spotify_refresh_token);
+                    | secrets::migrate(&secrets::Keyring, secrets::SPOTIFY_REFRESH, &mut cfg.spotify_refresh_token)
+                    | secrets::migrate(&secrets::Keyring, secrets::SERVER_TOKEN, &mut cfg.server_token);
                 if moved {
                     if let Err(e) = config::save(&config_path, &cfg) {
                         eprintln!("migration des secrets : {e}");
@@ -108,6 +110,10 @@ pub fn run() {
             commands::discogs_search,
             commands::discogs_search_barcode,
             commands::discogs_release,
+            commands::get_server,
+            commands::set_server,
+            commands::disconnect_server,
+            commands::push_local_to_server,
             commands::import_discogs_collection,
             commands::add_vinyl,
             commands::list_vinyls,

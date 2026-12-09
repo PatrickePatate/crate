@@ -26,7 +26,7 @@ pub struct Vinyl {
 }
 
 /// Enregistrement complet inséré en base (données Discogs + champs perso).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewVinylRecord {
     pub discogs_id: i64,
     pub artist: String,
@@ -41,7 +41,7 @@ pub struct NewVinylRecord {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SortKey {
     Artist,
@@ -49,7 +49,7 @@ pub enum SortKey {
     AddedAt,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VinylFilters {
     pub search: Option<String>,
@@ -69,7 +69,7 @@ pub struct NewVinyl {
 
 /// Mise à jour partielle : un champ absent n'est pas modifié ;
 /// une chaîne vide efface le champ (NULL en base).
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VinylUpdate {
     pub artist: Option<String>,

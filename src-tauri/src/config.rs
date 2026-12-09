@@ -12,6 +12,10 @@ pub struct AppConfig {
     pub spotify_refresh_token: Option<String>,
     /// Raccourci global, format Tauri (ex. "Super+Alt+V").
     pub shortcut: Option<String>,
+    /// Serveur Crate auto-hébergé ; absent = collection locale.
+    pub server_url: Option<String>,
+    /// Repli si le trousseau est indisponible (sinon le jeton est dans le trousseau).
+    pub server_token: Option<String>,
 }
 
 /// Ordre de recherche : `config.local.json` à la racine du projet (dev),

@@ -93,7 +93,40 @@ ouvert sur au moins un appareil.
 - macOS : `macOSPrivateApi` est activé pour la transparence de l'overlay (incompatible
   avec une publication sur le Mac App Store).
 
+## Serveur (collection partagée entre appareils)
+
+`crate-server` garde la collection (base + pochettes) sur une machine à toi : VPS, NAS,
+Raspberry Pi… Tes Crate de bureau s'y branchent, et son adresse ouverte dans n'importe
+quel navigateur (téléphone compris) affiche la collection en lecture.
+
+```bash
+docker build -f server/Dockerfile -t crate-server .
+docker run -d --name crate -p 8787:8787 -v crate-data:/data \
+  -e CRATE_TOKEN="$(openssl rand -hex 24)" crate-server
+docker logs crate   # le jeton n'y est pas : garde celui que tu as généré
+```
+
+Sans Docker : `cargo run --release --manifest-path server/Cargo.toml` avec les variables
+`CRATE_TOKEN` (obligatoire, 16 caractères min.), `CRATE_DATA` (`./data`) et
+`CRATE_ADDR` (`0.0.0.0:8787`).
+
+- **HTTPS** : le serveur parle HTTP ; mets-le derrière un reverse proxy, par exemple
+  Caddy (`crate.exemple.fr { reverse_proxy localhost:8787 }`), ou garde-le sur ton
+  réseau privé (Tailscale…). Le jeton passe dans chaque requête : pas de HTTP en clair
+  sur Internet.
+- **Brancher Crate** : palette → « Réglages : serveur Crate », adresse puis jeton. Le
+  jeton va dans le trousseau. « Serveur : envoyer ma collection locale » recopie ta
+  collection actuelle (pochettes comprises) ; « revenir à la collection locale » se
+  débranche sans rien effacer.
+- **Navigateur** : ouvre l'adresse du serveur et saisis le jeton une fois (gardé dans
+  ce navigateur).
+- **Sécurité** : l'API exige le jeton ; les pochettes (`/covers/…`) sont publiques
+  pour pouvoir s'afficher dans une page. Le serveur ne télécharge que des pochettes
+  `i.discogs.com`.
+
 ## Tests
+
+Serveur : `cargo test --manifest-path server/Cargo.toml`.
 
 ```sh
 cd src-tauri && cargo test

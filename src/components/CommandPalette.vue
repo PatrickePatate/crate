@@ -27,7 +27,7 @@ interface Item {
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -53,6 +53,8 @@ const active = ref(0);
 const mode = ref<Mode>("commands");
 const settings = ref<Settings | null>(null);
 const autostart = ref(false);
+const serverUrl = ref<string | null>(null);
+const serverToken = ref("");
 const discogsResults = ref<DiscogsSearchResult[]>([]);
 const spotifyAlbums = ref<SpotifyAlbum[]>([]);
 const busy = ref<string | null>(null);
@@ -70,7 +72,7 @@ function setMode(m: Mode) {
   captured.value = "";
   error.value = null;
   active.value = 0;
-  text.value = m === "field" ? String(current.value?.[field.value] ?? "") : "";
+  text.value = m === "field" ? String(current.value?.[field.value] ?? "") : m === "server" ? (serverUrl.value ?? "https://") : "";
   nextTick(() => (m === "shortcut" ? shortcutBox.value : m === "stats" ? root.value : input.value)?.focus());
 }
 
@@ -446,6 +448,22 @@ const items = computed<Item[]>(() => {
           }),
       },
       ...spotifySettings,
+      { id: "server", label: "Réglages : serveur Crate", hint: serverUrl.value ?? "collection locale", run: () => setMode("server") },
+      ...(serverUrl.value
+        ? [
+            { id: "server-push", label: "Serveur : envoyer ma collection locale", hint: "pochettes comprises", run: pushToServer },
+            {
+              id: "server-off",
+              label: "Serveur : revenir à la collection locale",
+              run: () =>
+                attempt("…", async () => {
+                  await api.disconnectServer();
+                  await refreshSettings();
+                  await load();
+                }),
+            },
+          ]
+        : []),
       { id: "shortcut", label: "Réglages : raccourci clavier", hint: s?.shortcut ?? undefined, run: () => setMode("shortcut") },
     ]),
   ];
@@ -510,6 +528,7 @@ const panelTitle = computed(
       stats: "Statistiques",
       wall: "Collection",
       preview: "Discogs / Aperçu",
+      server: "Réglages / Serveur",
       shortcut: "Réglages / Raccourci",
     })[mode.value],
 );
@@ -534,6 +553,8 @@ function onKey(e: KeyboardEvent) {
     if (e.key === "Enter") saveToken();
   } else if (mode.value === "spotifyId") {
     if (e.key === "Enter") saveSpotifyId();
+  } else if (mode.value === "server") {
+    if (e.key === "Enter") saveServer();
   } else if (mode.value === "field") {
     // Les notes sont multilignes : Ctrl+⏎ ; les autres champs : ⏎.
     if (e.key === "Enter" && (field.value !== "notes" || e.ctrlKey || e.metaKey)) {
@@ -596,6 +617,33 @@ function saveShortcut() {
 async function refreshSettings() {
   settings.value = await api.getSettings().catch(() => null);
   autostart.value = await api.getAutostart().catch(() => false);
+  serverUrl.value = (await api.getServer().catch(() => null))?.url ?? null;
+}
+
+function saveServer() {
+  if (!text.value.trim() || !serverToken.value.trim()) return;
+  attempt("Connexion au serveur Crate…", async () => {
+    await api.setServer(text.value, serverToken.value);
+    serverToken.value = "";
+    await refreshSettings();
+    await load();
+    setMode("commands");
+  });
+}
+
+function pushToServer() {
+  attempt("Envoi de ta collection locale au serveur…", async () => {
+    const unlisten = await listen<{ done: number; total: number; current: string }>("import-progress", (e) => {
+      importProgress.value = `${e.payload.done}/${e.payload.total} · ${e.payload.current}`;
+    });
+    try {
+      const n = await api.pushLocalToServer();
+      importProgress.value = n ? `${n} disque${n > 1 ? "s" : ""} envoyé${n > 1 ? "s" : ""} au serveur.` : "Le serveur a déjà toute ta collection locale.";
+      await load();
+    } finally {
+      unlisten();
+    }
+  });
 }
 
 function reset() {
@@ -705,6 +753,21 @@ onMounted(() => {
       <p class="help">
         Crée une app sur developer.spotify.com/dashboard (API : Web API), ajoute la Redirect URI
         <strong>{{ spotify?.redirect_uri ?? "http://127.0.0.1:43821/callback" }}</strong>, puis copie son Client ID.
+      </p>
+    </template>
+
+    <template v-else-if="mode === 'server'">
+      <div class="prompt">
+        <span class="caret">›</span>
+        <input ref="input" v-model="text" autocomplete="off" spellcheck="false" placeholder="https://crate.exemple.fr" aria-label="Adresse du serveur Crate" :disabled="!!busy" />
+      </div>
+      <div class="prompt">
+        <span class="caret">›</span>
+        <input v-model="serverToken" type="password" autocomplete="off" placeholder="Jeton (CRATE_TOKEN) puis ⏎" aria-label="Jeton du serveur Crate" :disabled="!!busy" />
+      </div>
+      <p class="help">
+        Avec un serveur, ta collection vit sur lui et se partage entre tes Crate et n'importe quel navigateur (ouvre son adresse).
+        La collection locale reste intacte : « Serveur : envoyer ma collection locale » la recopie.
       </p>
     </template>
 
