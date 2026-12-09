@@ -40,6 +40,18 @@
   ol { padding-left: 0; list-style: none; font-size: 13px; }
   ol li { display: flex; gap: 8px; padding: 2px 0; }
   ol li em { color: var(--accent); min-width: 2.2em; }
+  .scan-btn { white-space: nowrap; }
+  video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #000; display: block; border-radius: 12px 12px 0 0; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row input { flex: 1; min-width: 0; }
+  .results { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+  .results li { display: flex; gap: 10px; align-items: center; cursor: pointer; padding: 6px; border-radius: 8px; background: rgb(255 255 255 / 0.04); }
+  .results img, .results .blank { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; background: #3d3129; flex: none; }
+  .results b { display: block; font-size: 13px; }
+  .results span { color: var(--muted); font-size: 12px; }
+  .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .ghost { background: transparent; color: var(--text); border: 1px solid #3d3129; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--accent); color: #1c1612; padding: 10px 16px; border-radius: 8px; font-weight: 600; }
   #login { max-width: 360px; margin: 18vh auto; padding: 0 16px; display: grid; gap: 10px; }
 </style>
 </head>
@@ -57,6 +69,7 @@
     <h1>Crate <small id="count"></small></h1>
     <div class="bar">
       <input id="q" type="search" placeholder="Artiste, titre, label, année, genre…" aria-label="Rechercher dans la collection" />
+      <button id="scan" class="scan-btn" type="button">Scanner</button>
       <select id="sort" aria-label="Trier">
         <option value="added_at">Récents</option>
         <option value="artist">Artiste</option>
@@ -68,6 +81,8 @@
 </div>
 
 <dialog id="detail"></dialog>
+<dialog id="scanner"></dialog>
+<div id="toast" role="status" hidden></div>
 
 <script>
 // Consultation : le jeton reste dans ce navigateur (localStorage), jamais dans l'URL.
@@ -75,12 +90,114 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 let all = [];
 
-async function api(path) {
-  const res = await fetch(path, { headers: { Authorization: `Bearer ${localStorage.getItem("crate-token") ?? ""}` } });
+async function api(path, method = "GET") {
+  const res = await fetch(path, { method, headers: { Authorization: `Bearer ${localStorage.getItem("crate-token") ?? ""}` } });
   if (res.status === 401) throw new Error("401");
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
+
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").hidden = false;
+  setTimeout(() => ($("toast").hidden = true), 2500);
+}
+
+// ── Scan de code-barres : caméra (BarcodeDetector) ou saisie, puis aperçu Discogs et ajout.
+let stream = null;
+const stopCamera = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; };
+$("scanner").addEventListener("close", stopCamera);
+
+function scanView(html) {
+  $("scanner").innerHTML = html;
+  if (!$("scanner").open) $("scanner").showModal();
+}
+
+async function openScanner() {
+  const camera = "BarcodeDetector" in window && navigator.mediaDevices?.getUserMedia;
+  scanView(`${camera ? `<video id="cam" playsinline muted></video>` : ""}
+    <div class="body">
+      <h2>Ajouter un disque</h2>
+      <p class="note">${camera ? "Vise le code-barres au dos de la pochette, ou tape ses chiffres." : "Ce navigateur ne sait pas lire les codes-barres : tape les chiffres sous le code."}</p>
+      <form id="manual" class="row"><input id="code" inputmode="numeric" autocomplete="off" placeholder="0602547288219" aria-label="Code-barres"><button>Chercher</button></form>
+      <div id="found"></div>
+      <form method="dialog" class="row"><button class="ghost" style="flex:1">Fermer</button></form>
+    </div>`);
+  $("manual").addEventListener("submit", (e) => { e.preventDefault(); lookup($("code").value); });
+  if (!camera) return;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const video = $("cam");
+    video.srcObject = stream;
+    await video.play();
+    const detector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
+    const tick = async () => {
+      if (!stream) return;
+      const [hit] = await detector.detect(video).catch(() => []);
+      if (hit) {
+        navigator.vibrate?.(60);
+        stopCamera();
+        lookup(hit.rawValue);
+      } else setTimeout(tick, 250);
+    };
+    tick();
+  } catch (e) {
+    $("cam")?.remove();
+    $("found").innerHTML = `<p class="note">Caméra indisponible (${esc(e.message)}) : tape le code.</p>`;
+  }
+}
+
+async function lookup(code) {
+  code = code.replace(/\s/g, "");
+  if (!/^\d{8,14}$/.test(code)) return ($("found").innerHTML = `<p class="note">Un code-barres fait 8 à 14 chiffres.</p>`);
+  $("code").value = code;
+  $("found").innerHTML = `<p class="note">Recherche de ${esc(code)} sur Discogs…</p>`;
+  try {
+    const results = await api(`/api/discogs/barcode/${code}`);
+    if (results.length === 1) return preview(results[0].id);
+    $("found").innerHTML = results.length
+      ? `<ul class="results">${results.map((r) => `<li data-id="${r.id}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" referrerpolicy="no-referrer">` : `<div class="blank"></div>`}
+          <div><b>${esc(r.title)}</b><span>${esc([r.year, r.format].filter(Boolean).join(" · "))}</span></div></li>`).join("")}</ul>`
+      : `<p class="note">Aucun pressage trouvé pour ${esc(code)}.</p>`;
+    $("found").querySelector(".results")?.addEventListener("click", (e) => { const li = e.target.closest("li"); if (li) preview(Number(li.dataset.id)); });
+  } catch (e) {
+    $("found").innerHTML = `<p class="note">${esc(e.message)}</p>`;
+  }
+}
+
+/** Fiche du pressage : consulter n'ajoute rien, seul le bouton ajoute. */
+async function preview(id) {
+  stopCamera();
+  $("found").innerHTML = `<p class="note">Chargement de la fiche…</p>`;
+  try {
+    const r = await api(`/api/discogs/releases/${id}`);
+    const owned = all.find((v) => v.discogs_id === r.id);
+    scanView(`${r.cover_image ? `<img src="${esc(r.cover_image)}" alt="" referrerpolicy="no-referrer">` : ""}
+      <div class="body"><span style="color:var(--muted)">${esc(r.artist)}</span><h2>${esc(r.title)}</h2>
+      <dl>${[["Label", r.label], ["Année", r.year], ["Genre", r.genres.join(", ")]].filter(([, x]) => x).map(([k, x]) => `<dt>${k}</dt><dd style="margin:0">${esc(x)}</dd>`).join("")}</dl>
+      <ol>${r.tracklist.map((t) => `<li><em>${esc(t.position)}</em><span style="flex:1">${esc(t.title)}</span><span>${esc(t.duration)}</span></li>`).join("")}</ol>
+      ${owned ? `<p class="note">Déjà dans ta collection.</p>` : `<button id="add" style="width:100%">Ajouter à ma collection</button>`}
+      <p id="addError" class="note"></p>
+      <div class="row"><button id="again" class="ghost" style="flex:1">Scanner un autre disque</button><form method="dialog" style="flex:1;display:flex"><button class="ghost" style="flex:1">Fermer</button></form></div></div>`);
+    $("again").addEventListener("click", openScanner);
+    $("add")?.addEventListener("click", async () => {
+      $("add").disabled = true;
+      try {
+        const v = await api(`/api/discogs/releases/${r.id}`, "POST");
+        await load();
+        toast(`${v.title} ajouté`);
+        openScanner();
+      } catch (e) {
+        $("add").disabled = false;
+        $("addError").textContent = e.message;
+      }
+    });
+  } catch (e) {
+    $("found").innerHTML = `<p class="note">${esc(e.message)}</p>`;
+  }
+}
+
+$("scan").addEventListener("click", openScanner);
 
 async function load() {
   try {

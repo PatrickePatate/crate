@@ -12,6 +12,7 @@ services:
     restart: unless-stopped
     environment:
       CRATE_TOKEN: ${CRATE_TOKEN:?CRATE_TOKEN manquant dans .env}
+      DISCOGS_TOKEN: ${DISCOGS_TOKEN:-}
     volumes:
       - crate-data:/data
     networks:

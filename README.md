@@ -125,6 +125,10 @@ Sans Docker : `cargo run --release --manifest-path server/Cargo.toml` avec les v
   débranche sans rien effacer.
 - **Navigateur** : ouvre l'adresse du serveur et saisis le jeton une fois (gardé dans
   ce navigateur).
+- **Scan depuis le téléphone** : « Scanner » lit le code-barres au dos d'une pochette
+  (caméra sur Chrome Android ; saisie des chiffres ailleurs, Safari iPhone compris),
+  affiche le pressage Discogs, puis « Ajouter à ma collection ». Nécessite
+  `DISCOGS_TOKEN` dans l'environnement du serveur.
 - **Sécurité** : l'API exige le jeton ; les pochettes (`/covers/…`) sont publiques
   pour pouvoir s'afficher dans une page. Le serveur ne télécharge que des pochettes
   `i.discogs.com`.

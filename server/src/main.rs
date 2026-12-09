@@ -4,7 +4,8 @@
 //! Variables d'environnement :
 //! - `CRATE_TOKEN` (obligatoire, 16 caractères min.) : jeton d'accès à l'API ;
 //! - `CRATE_DATA` (défaut `./data`) : dossier de la base et des pochettes ;
-//! - `CRATE_ADDR` (défaut `0.0.0.0:8787`) : adresse d'écoute.
+//! - `CRATE_ADDR` (défaut `0.0.0.0:8787`) : adresse d'écoute ;
+//! - `DISCOGS_TOKEN` (facultatif) : active le scan de code-barres et l'ajout depuis la page web.
 //!
 //! Pas de TLS ici : le mettre derrière un reverse proxy HTTPS (Caddy, nginx…).
 
@@ -16,6 +17,9 @@ mod models;
 mod db;
 #[path = "../../src-tauri/src/covers.rs"]
 mod covers;
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/discogs.rs"]
+mod discogs;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -30,13 +34,14 @@ use base64::Engine;
 use rusqlite::Connection;
 use serde::Deserialize;
 
-use models::{NewVinylRecord, Vinyl, VinylFilters, VinylUpdate};
+use models::{DiscogsRelease, DiscogsSearchResult, NewVinylRecord, Vinyl, VinylFilters, VinylUpdate};
 
 struct App {
     db: Mutex<Connection>,
     covers: PathBuf,
     token: String,
     http: reqwest::Client,
+    discogs: Option<discogs::DiscogsClient>,
 }
 
 type Shared = Arc<App>;
@@ -60,6 +65,10 @@ async fn main() -> Result<(), String> {
         covers,
         token,
         http: reqwest::Client::new(),
+        discogs: match std::env::var("DISCOGS_TOKEN").ok().filter(|t| !t.trim().is_empty()) {
+            Some(t) => Some(discogs::DiscogsClient::new(&t)?),
+            None => None,
+        },
     });
     let addr = std::env::var("CRATE_ADDR").unwrap_or_else(|_| "0.0.0.0:8787".into());
     let listener = tokio::net::TcpListener::bind(&addr).await.map_err(|e| format!("{addr}: {e}"))?;
@@ -72,6 +81,8 @@ fn router(app: Shared) -> Router {
         .route("/vinyls", get(list).post(create))
         .route("/vinyls/{id}", get(read).patch(update).delete(remove))
         .route("/vinyls/{id}/spotify", axum::routing::put(set_spotify))
+        .route("/discogs/barcode/{code}", get(barcode))
+        .route("/discogs/releases/{id}", get(release).post(add_release))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // Une pochette envoyée en base64 dépasse vite la limite par défaut (2 Mo).
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024));
@@ -133,15 +144,19 @@ fn allowed_cover_url(url: &str) -> bool {
 }
 
 async fn create(State(app): State<Shared>, Json(body): Json<NewRemoteVinyl>) -> ApiResult<(StatusCode, Json<Vinyl>)> {
-    let mut record = body.record;
+    store(&app, body.record, body.cover_url, body.cover_base64).await
+}
+
+/// Enregistre un disque et sa pochette (fichier envoyé, ou URL Discogs téléchargée).
+async fn store(app: &App, mut record: NewVinylRecord, cover_url: Option<String>, cover_base64: Option<String>) -> ApiResult<(StatusCode, Json<Vinyl>)> {
     let dest = covers::cover_path_for(&app.covers, record.discogs_id);
-    let stored = if let Some(b64) = body.cover_base64 {
+    let stored = if let Some(b64) = cover_base64 {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(b64)
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("pochette base64 : {e}")))?;
         std::fs::write(&dest, bytes).map_err(|e| internal(e.to_string()))?;
         true
-    } else if let Some(url) = body.cover_url {
+    } else if let Some(url) = cover_url {
         if !allowed_cover_url(&url) {
             return Err((StatusCode::BAD_REQUEST, "pochette : seules les images i.discogs.com sont acceptées".into()));
         }
@@ -211,7 +226,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("covers")).unwrap();
         let conn = Connection::open_in_memory().unwrap();
         db::apply_schema(&conn).unwrap();
-        let app = Arc::new(App { db: Mutex::new(conn), covers: dir.join("covers"), token: "x".repeat(20), http: reqwest::Client::new() });
+        let app = Arc::new(App { db: Mutex::new(conn), covers: dir.join("covers"), token: "x".repeat(20), http: reqwest::Client::new(), discogs: None });
         (router(app), dir)
     }
 
@@ -267,6 +282,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn barcode_checks_input_and_discogs_token() {
+        let (r, _dir) = app();
+        let tok = "x".repeat(20);
+        assert_eq!(call(&r, "GET", "/api/discogs/barcode/abc", Some(&tok), None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&r, "GET", "/api/discogs/barcode/0602547288219", Some(&tok), None).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(call(&r, "GET", "/api/discogs/barcode/0602547288219", None, None).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn refuses_non_discogs_cover_urls() {
         let (r, _dir) = app();
         let rec = serde_json::json!({
@@ -276,4 +300,47 @@ mod tests {
         });
         assert_eq!(call(&r, "POST", "/api/vinyls", Some(&"x".repeat(20)), Some(rec)).await.0, StatusCode::BAD_REQUEST);
     }
+}
+
+// ───────────── Discogs (scan depuis la page web) ─────────────
+
+fn discogs_client(app: &App) -> ApiResult<&discogs::DiscogsClient> {
+    app.discogs
+        .as_ref()
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "DISCOGS_TOKEN n'est pas configuré sur le serveur".into()))
+}
+
+fn bad_gateway(e: String) -> (StatusCode, String) {
+    (StatusCode::BAD_GATEWAY, format!("Discogs : {e}"))
+}
+
+async fn barcode(State(app): State<Shared>, Path(code): Path<String>) -> ApiResult<Json<Vec<DiscogsSearchResult>>> {
+    let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    if !(8..=14).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err((StatusCode::BAD_REQUEST, "code-barres : 8 à 14 chiffres".into()));
+    }
+    Ok(Json(discogs_client(&app)?.search_barcode(&code).await.map_err(bad_gateway)?))
+}
+
+/// Fiche d'un pressage, pour la consulter avant de l'ajouter.
+async fn release(State(app): State<Shared>, Path(id): Path<i64>) -> ApiResult<Json<DiscogsRelease>> {
+    Ok(Json(discogs_client(&app)?.release(id).await.map_err(bad_gateway)?))
+}
+
+async fn add_release(State(app): State<Shared>, Path(id): Path<i64>) -> ApiResult<(StatusCode, Json<Vinyl>)> {
+    let rel = discogs_client(&app)?.release(id).await.map_err(bad_gateway)?;
+    let record = NewVinylRecord {
+        discogs_id: rel.id,
+        artist: rel.artist,
+        title: rel.title,
+        year: rel.year,
+        label: rel.label,
+        genres: rel.genres,
+        cover_path: None,
+        tracklist: rel.tracklist,
+        purchase_date: None,
+        condition: None,
+        notes: None,
+    };
+    store(&app, record, rel.cover_image, None).await
 }
