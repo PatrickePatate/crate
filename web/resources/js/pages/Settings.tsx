@@ -22,6 +22,7 @@ export default function Settings({ invitations, has_token, server_url }: Props) 
                     <select value={theme} onChange={(e) => router.put('/profile', { theme: e.target.value }, { preserveScroll: true })} aria-label="Thème">
                         <option value="jazz">Jazz (coffee table)</option>
                         <option value="telemetry">Télémétrie</option>
+                        <option value="shadcn">shadcn/ui</option>
                     </select>
                 </section>
                 <section>

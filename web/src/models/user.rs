@@ -40,4 +40,4 @@ impl UserFactory {
     }
 }
 
-pub const THEMES: [&str; 2] = ["jazz", "telemetry"];
+pub const THEMES: [&str; 3] = ["jazz", "telemetry", "shadcn"];

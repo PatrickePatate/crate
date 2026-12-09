@@ -315,3 +315,125 @@ textarea {
   opacity: 0.12;
   filter: blur(90px) grayscale(0.4);
 }
+
+/* ───────────── Thème « shadcn » : zinc sombre, sans-serif neutre ───────────── */
+:root[data-theme="shadcn"] {
+  --panel: rgb(9 9 11 / 0.96);
+  --line: #27272a;
+  --text: #fafafa;
+  --text-2: #e4e4e7;
+  --muted: #a1a1aa;
+  --faint: #a1a1aa;
+  --ghost: #3f3f46;
+  --accent: #fafafa;
+  --accent-soft: #27272a;
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+:root[data-theme="shadcn"] .overlay {
+  background: rgb(9 9 11 / 0.88);
+  backdrop-filter: blur(6px);
+  gap: 24px;
+}
+:root[data-theme="shadcn"] .dot-grid {
+  background-image: none;
+}
+:root[data-theme="shadcn"] .scanlines,
+:root[data-theme="shadcn"] .vignette {
+  display: none;
+}
+:root[data-theme="shadcn"] .panel {
+  border-radius: 0.75rem;
+  padding: 20px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+}
+:root[data-theme="shadcn"] .panel-title {
+  font-weight: 600;
+  color: var(--text);
+}
+:root[data-theme="shadcn"] .panel-title::before {
+  display: none;
+}
+:root[data-theme="shadcn"] .meta,
+:root[data-theme="shadcn"] .label,
+:root[data-theme="shadcn"] .field > :first-child,
+:root[data-theme="shadcn"] .hint,
+:root[data-theme="shadcn"] .link,
+:root[data-theme="shadcn"] .noart,
+:root[data-theme="shadcn"] .footer {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+:root[data-theme="shadcn"] .badge {
+  background: var(--text);
+  border-radius: 999px;
+  padding: 1px 10px;
+  color: #18181b;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root[data-theme="shadcn"] .big {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+:root[data-theme="shadcn"] .brand,
+:root[data-theme="shadcn"] .title,
+:root[data-theme="shadcn"] .notes,
+:root[data-theme="shadcn"] .caret,
+:root[data-theme="shadcn"] .tracks .pos {
+  font-style: normal;
+}
+:root[data-theme="shadcn"] .hatch,
+:root[data-theme="shadcn"] .palette .thin,
+:root[data-theme="shadcn"] .inspector .thin {
+  height: 1px;
+  margin: 14px 0;
+  background: var(--line);
+}
+:root[data-theme="shadcn"] .palette .thin {
+  margin: 0;
+}
+:root[data-theme="shadcn"] .crate {
+  background: rgb(9 9 11 / 0.6);
+  border-color: var(--line);
+  border-radius: 0.75rem;
+}
+:root[data-theme="shadcn"] .sleeve {
+  border-radius: 6px;
+}
+:root[data-theme="shadcn"] .sleeve.on {
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.6), 0 0 0 2px var(--text);
+}
+:root[data-theme="shadcn"] .prompt input,
+:root[data-theme="shadcn"] .palette textarea {
+  font-weight: 400;
+  font-size: 15px;
+}
+:root[data-theme="shadcn"] .palette textarea,
+:root[data-theme="shadcn"] .capture {
+  border-radius: 0.5rem;
+}
+:root[data-theme="shadcn"] .palette li {
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+:root[data-theme="shadcn"] .palette li .sq {
+  display: none;
+}
+:root[data-theme="shadcn"] .palette li.active {
+  background: #27272a;
+  box-shadow: none;
+}
+:root[data-theme="shadcn"] .cover img {
+  border-radius: 6px;
+}
+:root[data-theme="shadcn"] .tint {
+  opacity: 0.06;
+  filter: blur(90px) grayscale(0.8);
+}

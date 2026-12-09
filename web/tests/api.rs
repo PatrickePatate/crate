@@ -84,6 +84,8 @@ async fn the_theme_follows_the_account(app: Application) -> laravel::Result<()> 
     app.put("/api/me").token("emma-token-0123456789").json(json!({ "theme": "neon" })).await.assert_status(422);
     app.put("/api/me").token("emma-token-0123456789").json(json!({ "theme": "telemetry" })).await.assert_ok();
     app.get("/api/me").token("emma-token-0123456789").await.assert_json_path("theme", "telemetry");
+    app.put("/api/me").token("emma-token-0123456789").json(json!({ "theme": "shadcn" })).await.assert_ok();
+    app.get("/api/me").token("emma-token-0123456789").await.assert_json_path("theme", "shadcn");
 
     Ok(())
 }

@@ -86,7 +86,7 @@ onUnmounted(() => {
     <aside class="col left">
       <section class="panel">
         <div class="row">
-          <div v-if="theme === 'jazz'" class="label stack">
+          <div v-if="theme !== 'telemetry'" class="label stack">
             <div class="big brand">Crate</div>
             <div>ma collection de vinyles</div>
           </div>
@@ -96,17 +96,17 @@ onUnmounted(() => {
             <div>Bac personnel — live</div>
           </div>
           <div class="right">
-            <div class="big count">{{ theme === "jazz" ? `${count} disque${count > 1 ? "s" : ""}` : `LP / ${String(count).padStart(3, "0")}` }}</div>
+            <div class="big count">{{ theme !== "telemetry" ? `${count} disque${count > 1 ? "s" : ""}` : `LP / ${String(count).padStart(3, "0")}` }}</div>
             <span class="badge">En rotation</span>
           </div>
         </div>
         <div class="hatch" />
         <div class="row end">
           <div class="label stack">
-            <div>{{ theme === "jazz" ? "Discogs · Spotify" : "Src. / Discogs" }}</div>
-            <div v-if="theme !== 'jazz'">Lect. / Spotify</div>
+            <div>{{ theme !== "telemetry" ? "Discogs · Spotify" : "Src. / Discogs" }}</div>
+            <div v-if="theme === 'telemetry'">Lect. / Spotify</div>
           </div>
-          <div class="big clock">{{ now.toLocaleTimeString("fr-FR", theme === "jazz" ? { hour: "2-digit", minute: "2-digit" } : {}) }}</div>
+          <div class="big clock">{{ now.toLocaleTimeString("fr-FR", theme !== "telemetry" ? { hour: "2-digit", minute: "2-digit" } : {}) }}</div>
         </div>
       </section>
       <CrateStack />

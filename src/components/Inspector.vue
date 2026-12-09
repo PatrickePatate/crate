@@ -9,7 +9,7 @@ const { shown, currentId } = useSelection();
 <template>
   <section v-if="shown" class="panel inspector">
     <header class="panel-head">
-      <span class="panel-title">{{ theme === "jazz" ? "Sur la platine" : `Disque / ${shown.discogs_id}` }}</span>
+      <span class="panel-title">{{ theme !== "telemetry" ? "Sur la platine" : `Disque / ${shown.discogs_id}` }}</span>
       <span class="meta">{{ shown.condition ?? "État ?" }}</span>
     </header>
     <!-- Disque ouvert (⏎) : le vinyle sort de sa pochette et tourne. -->
@@ -41,7 +41,7 @@ const { shown, currentId } = useSelection();
   </section>
   <section v-else class="panel">
     <header class="panel-head">
-      <span class="panel-title">{{ theme === "jazz" ? "La platine" : "Inspecteur" }}</span>
+      <span class="panel-title">{{ theme !== "telemetry" ? "La platine" : "Inspecteur" }}</span>
       <span class="meta">Inactif</span>
     </header>
     <p class="idle">Sélectionne un disque dans la palette pour l'inspecter.</p>

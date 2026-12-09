@@ -9,8 +9,13 @@ import { useCollection } from "../composables/useCollection";
 import StatsView from "./StatsView.vue";
 import { coverSrc } from "../lib/cover";
 import { preview, useSelection } from "../composables/useSelection";
-import { THEMES, syncThemeFromServer, theme } from "../composables/useTheme";
+import { THEMES, syncThemeFromServer, theme, type Theme } from "../composables/useTheme";
+
 import { control, hideOverlay, stopPolling, nowPlaying, refreshNowPlaying, refreshStatus, startPolling, status as spotify } from "../composables/useSpotify";
+const nextTheme = (): Theme => {
+  const all = Object.keys(THEMES) as Theme[];
+  return all[(all.indexOf(theme.value) + 1) % all.length];
+};
 
 interface Item {
   id: string;
@@ -433,9 +438,9 @@ const items = computed<Item[]>(() => {
       },
       {
         id: "theme",
-        label: `Thème : passer en ${THEMES[theme.value === "jazz" ? "telemetry" : "jazz"]}`,
+        label: `Thème : passer en ${THEMES[nextTheme()]}`,
         hint: THEMES[theme.value],
-        run: () => (theme.value = theme.value === "jazz" ? "telemetry" : "jazz"),
+        run: () => (theme.value = nextTheme()),
       },
       {
         id: "autostart",
