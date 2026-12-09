@@ -1,0 +1,14 @@
+import { computed, ref } from "vue";
+import { useCollection } from "./useCollection";
+
+/** Disque ouvert (choisi avec Entrée) et disque survolé dans la palette. */
+export const currentId = ref<number | null>(null);
+export const focusedId = ref<number | null>(null);
+
+export function useSelection() {
+  const { state } = useCollection();
+  const shownId = computed(() => currentId.value ?? focusedId.value);
+  const shown = computed(() => state.vinyls.find((v) => v.id === shownId.value) ?? null);
+  const current = computed(() => state.vinyls.find((v) => v.id === currentId.value) ?? null);
+  return { currentId, focusedId, shown, current };
+}

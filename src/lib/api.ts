@@ -1,0 +1,120 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface Track {
+  position: string;
+  title: string;
+  duration: string;
+}
+
+export interface Vinyl {
+  id: number;
+  discogs_id: number;
+  artist: string;
+  title: string;
+  year: number | null;
+  label: string | null;
+  genres: string[];
+  cover_path: string | null;
+  tracklist: Track[];
+  spotify_album_id: string | null;
+  purchase_date: string | null;
+  condition: string | null;
+  notes: string | null;
+  added_at: string;
+}
+
+export interface DiscogsSearchResult {
+  id: number;
+  title: string;
+  year: number | null;
+  label: string | null;
+  thumb: string | null;
+  cover_image: string | null;
+  format: string;
+}
+
+export type SortKey = "artist" | "year" | "added_at";
+
+export interface VinylFilters {
+  search?: string;
+  artist?: string | null;
+  decade?: number | null;
+  genre?: string | null;
+  sort?: SortKey;
+}
+
+export interface NewVinyl {
+  discogs_id: number;
+  purchase_date?: string | null;
+  condition?: string | null;
+  notes?: string | null;
+}
+
+export interface VinylUpdate {
+  artist?: string;
+  title?: string;
+  year?: number | null;
+  label?: string | null;
+  purchase_date?: string | null;
+  condition?: string | null;
+  notes?: string | null;
+}
+
+export interface Settings {
+  discogs_token_set: boolean;
+  shortcut: string | null;
+  shortcut_managed_by_desktop: boolean;
+}
+
+export interface SpotifyStatus {
+  client_id_set: boolean;
+  connected: boolean;
+  redirect_uri: string;
+}
+
+export interface SpotifyAlbum {
+  id: string;
+  name: string;
+  artist: string;
+  year: number | null;
+  image: string | null;
+  total_tracks: number;
+}
+
+export interface NowPlaying {
+  is_playing: boolean;
+  track: string;
+  artist: string;
+  album: string;
+  album_id: string | null;
+  image: string | null;
+  progress_ms: number;
+  duration_ms: number;
+  device: string | null;
+}
+
+export type SpotifyAction = "pause" | "resume" | "next" | "previous";
+
+export const api = {
+  getSettings: () => invoke<Settings>("get_settings"),
+  setDiscogsToken: (token: string) => invoke<void>("set_discogs_token", { token }),
+  setShortcut: (accel: string) => invoke<void>("set_shortcut", { accel }),
+  hideOverlay: () => invoke<void>("hide_overlay"),
+  spotifyStatus: () => invoke<SpotifyStatus>("spotify_status"),
+  setSpotifyClientId: (clientId: string) => invoke<void>("set_spotify_client_id", { clientId }),
+  spotifyConnect: () => invoke<void>("spotify_connect"),
+  spotifyDisconnect: () => invoke<void>("spotify_disconnect"),
+  spotifyFindAlbums: (id: number) => invoke<SpotifyAlbum[]>("spotify_find_albums", { id }),
+  /** track : position de la piste dans l'album (0 = première) */
+  spotifyPlay: (id: number, track: number | null = null) => invoke<Vinyl>("spotify_play", { id, track }),
+  spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
+  spotifyNowPlaying: () => invoke<NowPlaying | null>("spotify_now_playing"),
+  discogsSearch: (query: string) => invoke<DiscogsSearchResult[]>("discogs_search", { query }),
+  addVinyl: (input: NewVinyl) => invoke<Vinyl>("add_vinyl", { input }),
+  listVinyls: (filters: VinylFilters = {}) => invoke<Vinyl[]>("list_vinyls", { filters }),
+  getVinyl: (id: number) => invoke<Vinyl | null>("get_vinyl", { id }),
+  updateVinyl: (id: number, update: VinylUpdate) => invoke<Vinyl | null>("update_vinyl", { id, update }),
+  deleteVinyl: (id: number) => invoke<boolean>("delete_vinyl", { id }),
+  setSpotifyAlbum: (id: number, albumId: string | null) =>
+    invoke<Vinyl | null>("set_spotify_album", { id, albumId }),
+};

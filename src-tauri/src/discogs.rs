@@ -1,0 +1,273 @@
+use crate::models::{DiscogsRelease, DiscogsSearchResult, Track};
+
+const API_BASE: &str = "https://api.discogs.com";
+
+pub struct DiscogsClient {
+    http: reqwest::Client,
+    token: String,
+}
+
+impl DiscogsClient {
+    pub fn new(token: &str) -> Result<Self, String> {
+        let http = reqwest::Client::builder()
+            .user_agent("Crate/0.1 (application perso de collection de vinyles)")
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            http,
+            token: token.to_string(),
+        })
+    }
+
+    async fn get(&self, path: &str, params: &[(&str, String)]) -> Result<serde_json::Value, String> {
+        let mut all: Vec<(&str, String)> = params.to_vec();
+        all.push(("token", self.token.clone()));
+        let resp = self
+            .http
+            .get(format!("{API_BASE}{path}"))
+            .query(&all)
+            .send()
+            .await
+            .map_err(|e| format!("Discogs: requête échouée: {e}"))?;
+        let status = resp.status();
+        let body = resp.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            let msg = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(String::from))
+                .unwrap_or(body);
+            return Err(format!("Discogs HTTP {status}: {msg}"));
+        }
+        serde_json::from_str(&body).map_err(|e| format!("Discogs: JSON invalide: {e}"))
+    }
+
+    pub async fn search(&self, query: &str) -> Result<Vec<DiscogsSearchResult>, String> {
+        let v = self
+            .get(
+                "/database/search",
+                &[
+                    ("q", query.to_string()),
+                    ("type", "release".to_string()),
+                    ("per_page", "20".to_string()),
+                ],
+            )
+            .await?;
+        Ok(map_search_results(&v))
+    }
+
+    pub async fn release(&self, id: i64) -> Result<DiscogsRelease, String> {
+        let v = self.get(&format!("/releases/{id}"), &[]).await?;
+        map_release(&v)
+    }
+}
+
+// --- Mapping pur (testé avec des fixtures) ---
+
+pub fn map_search_results(v: &serde_json::Value) -> Vec<DiscogsSearchResult> {
+    let Some(results) = v.get("results").and_then(|r| r.as_array()) else {
+        return vec![];
+    };
+    results
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id")?.as_i64()?;
+            let title = item.get("title")?.as_str()?.to_string();
+            let year = item
+                .get("year")
+                .and_then(|y| y.as_str())
+                .and_then(|s| s.parse().ok())
+                .or_else(|| item.get("year").and_then(|y| y.as_i64()));
+            let label = item
+                .get("label")
+                .and_then(|l| l.as_array())
+                .and_then(|a| a.first())
+                .and_then(|x| x.as_str())
+                .map(String::from);
+            let thumb = item.get("thumb").and_then(|t| t.as_str()).map(String::from);
+            let cover_image = item
+                .get("cover_image")
+                .and_then(|t| t.as_str())
+                .map(String::from);
+            let format = item
+                .get("format")
+                .and_then(|f| f.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            Some(DiscogsSearchResult {
+                id,
+                title,
+                year,
+                label,
+                thumb,
+                cover_image,
+                format,
+            })
+        })
+        .collect()
+}
+
+pub fn map_release(v: &serde_json::Value) -> Result<DiscogsRelease, String> {
+    let id = v
+        .get("id")
+        .and_then(|x| x.as_i64())
+        .ok_or("release Discogs sans id")?;
+    let artist = v
+        .get("artists")
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .and_then(|a| a.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or("")
+        .to_string();
+    if artist.is_empty() {
+        return Err(format!("release Discogs {id} sans artiste"));
+    }
+    let title = v
+        .get("title")
+        .and_then(|t| t.as_str())
+        .ok_or(format!("release Discogs {id} sans titre"))?
+        .to_string();
+    let year = v.get("year").and_then(|y| y.as_i64());
+    let label = v
+        .get("labels")
+        .and_then(|l| l.as_array())
+        .and_then(|a| a.first())
+        .and_then(|l| l.get("name"))
+        .and_then(|n| n.as_str())
+        .map(String::from);
+    let genres = v
+        .get("genres")
+        .and_then(|g| g.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let images = v.get("images").and_then(|i| i.as_array());
+    let cover_image = images
+        .and_then(|imgs| {
+            imgs.iter()
+                .find(|i| i.get("type").and_then(|t| t.as_str()) == Some("primary"))
+                .or_else(|| imgs.first())
+        })
+        .and_then(|i| i.get("uri").and_then(|u| u.as_str()))
+        .map(String::from);
+    let tracklist = v
+        .get("tracklist")
+        .and_then(|t| t.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|t| {
+                    Some(Track {
+                        position: t.get("position")?.as_str()?.to_string(),
+                        title: t.get("title")?.as_str()?.to_string(),
+                        duration: t
+                            .get("duration")
+                            .and_then(|d| d.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(DiscogsRelease {
+        id,
+        artist,
+        title,
+        year,
+        label,
+        genres,
+        cover_image,
+        tracklist,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SEARCH_FIXTURE: &str = r#"{
+        "results": [
+            {
+                "id": 123,
+                "title": "Miles Davis - Kind of Blue",
+                "year": "1959",
+                "label": ["Columbia"],
+                "thumb": "https://i.discogs.com/thumb.jpg",
+                "cover_image": "https://i.discogs.com/cover.jpg",
+                "format": ["Vinyl", "LP", "Album"]
+            },
+            {
+                "id": 456,
+                "title": "Daft Punk - Random Access Memories",
+                "label": ["Columbia"],
+                "format": ["Vinyl", "2xLP"]
+            }
+        ]
+    }"#;
+
+    const RELEASE_FIXTURE: &str = r#"{
+        "id": 123,
+        "artists": [{"name": "Miles Davis"}],
+        "title": "Kind of Blue",
+        "year": 1959,
+        "labels": [{"name": "Columbia", "catno": "CL 1355"}],
+        "genres": ["Jazz"],
+        "styles": ["Modal"],
+        "images": [
+            {"type": "secondary", "uri": "https://i.discogs.com/back.jpg"},
+            {"type": "primary", "uri": "https://i.discogs.com/front.jpg"}
+        ],
+        "tracklist": [
+            {"position": "A1", "title": "So What", "duration": "9:22"},
+            {"position": "A2", "title": "Freddie Freeloader", "duration": "9:46"},
+            {"position": "B1", "title": "Blue in Green"}
+        ]
+    }"#;
+
+    #[test]
+    fn search_mapping() {
+        let v: serde_json::Value = serde_json::from_str(SEARCH_FIXTURE).unwrap();
+        let r = map_search_results(&v);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].id, 123);
+        assert_eq!(r[0].title, "Miles Davis - Kind of Blue");
+        assert_eq!(r[0].year, Some(1959));
+        assert_eq!(r[0].label.as_deref(), Some("Columbia"));
+        assert_eq!(r[0].format, "Vinyl, LP, Album");
+        // année absente => None
+        assert_eq!(r[1].year, None);
+    }
+
+    #[test]
+    fn release_mapping_prefers_primary_image() {
+        let v: serde_json::Value = serde_json::from_str(RELEASE_FIXTURE).unwrap();
+        let r = map_release(&v).unwrap();
+        assert_eq!(r.id, 123);
+        assert_eq!(r.artist, "Miles Davis");
+        assert_eq!(r.title, "Kind of Blue");
+        assert_eq!(r.year, Some(1959));
+        assert_eq!(r.label.as_deref(), Some("Columbia"));
+        assert_eq!(r.genres, vec!["Jazz".to_string()]);
+        assert_eq!(r.cover_image.as_deref(), Some("https://i.discogs.com/front.jpg"));
+        assert_eq!(r.tracklist.len(), 3);
+        assert_eq!(r.tracklist[0].position, "A1");
+        assert_eq!(r.tracklist[0].duration, "9:22");
+        // durée absente => chaîne vide
+        assert_eq!(r.tracklist[2].duration, "");
+    }
+
+    #[test]
+    fn release_mapping_falls_back_to_first_image_and_rejects_missing_artist() {
+        let mut v: serde_json::Value = serde_json::from_str(RELEASE_FIXTURE).unwrap();
+        v["images"] = serde_json::json!([{"type": "secondary", "uri": "https://i.discogs.com/only.jpg"}]);
+        let r = map_release(&v).unwrap();
+        assert_eq!(r.cover_image.as_deref(), Some("https://i.discogs.com/only.jpg"));
+
+        let bad = serde_json::json!({"id": 9, "title": "Sans artiste"});
+        assert!(map_release(&bad).is_err());
+    }
+}

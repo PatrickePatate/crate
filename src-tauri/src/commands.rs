@@ -1,0 +1,374 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+use tauri::State;
+
+use crate::models::*;
+use crate::{config, covers, db, discogs::DiscogsClient, shortcut, spotify};
+use tauri::{AppHandle, Manager};
+
+pub struct AppState {
+    pub db: Mutex<Connection>,
+    pub http: reqwest::Client,
+    pub config_path: PathBuf,
+    pub covers_dir: PathBuf,
+    /// Access token Spotify en mémoire (le refresh token, lui, est dans la config).
+    pub spotify_token: Mutex<Option<(String, std::time::Instant)>>,
+}
+
+fn discogs_client(state: &AppState) -> Result<DiscogsClient, String> {
+    let cfg = config::load(&state.config_path)?;
+    let token = cfg
+        .discogs_token
+        .filter(|t| !t.is_empty())
+        .ok_or("Token Discogs non configuré : ouvre la palette (icône Crate ou raccourci global) → « Configurer le token Discogs ».")?;
+    DiscogsClient::new(&token)
+}
+
+#[tauri::command]
+pub async fn discogs_search(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<DiscogsSearchResult>, String> {
+    discogs_client(&state)?.search(&query).await
+}
+
+#[tauri::command]
+pub async fn add_vinyl(state: State<'_, AppState>, input: NewVinyl) -> Result<Vinyl, String> {
+    let client = discogs_client(&state)?;
+    let rel = client.release(input.discogs_id).await?;
+
+    // Pochette téléchargée en cache local (un échec ne bloque pas l'ajout).
+    let cover_path = match &rel.cover_image {
+        Some(url) => {
+            let dest = covers::cover_path_for(&state.covers_dir, rel.id);
+            if let Err(e) = covers::download(&state.http, url, &dest).await {
+                eprintln!("cache pochette: {e}");
+            }
+            Some(dest.to_string_lossy().to_string())
+        }
+        None => None,
+    };
+
+    let record = NewVinylRecord {
+        discogs_id: rel.id,
+        artist: rel.artist,
+        title: rel.title,
+        year: rel.year,
+        label: rel.label,
+        genres: rel.genres,
+        cover_path,
+        tracklist: rel.tracklist,
+        purchase_date: input.purchase_date,
+        condition: input.condition,
+        notes: input.notes,
+    };
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::insert(&conn, &record)
+}
+
+#[tauri::command]
+pub async fn list_vinyls(
+    state: State<'_, AppState>,
+    filters: Option<VinylFilters>,
+) -> Result<Vec<Vinyl>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::list(&conn, &filters.unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn get_vinyl(state: State<'_, AppState>, id: i64) -> Result<Option<Vinyl>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::get(&conn, id)
+}
+
+#[tauri::command]
+pub async fn update_vinyl(
+    state: State<'_, AppState>,
+    id: i64,
+    update: VinylUpdate,
+) -> Result<Option<Vinyl>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::update(&conn, id, &update)
+}
+
+#[tauri::command]
+pub async fn delete_vinyl(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let existing = db::get(&conn, id)?;
+    let removed = db::delete(&conn, id)?;
+    if removed {
+        if let Some(path) = existing.and_then(|v| v.cover_path) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    Ok(removed)
+}
+
+#[tauri::command]
+pub async fn set_spotify_album(
+    state: State<'_, AppState>,
+    id: i64,
+    album_id: Option<String>,
+) -> Result<Option<Vinyl>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::set_spotify_album(&conn, id, album_id)
+}
+
+#[derive(serde::Serialize)]
+pub struct Settings {
+    pub discogs_token_set: bool,
+    /// Raccourci actif tel que décrit par le système (None tant qu'il n'est pas lié).
+    pub shortcut: Option<String>,
+    /// Sous Wayland le raccourci se change dans les réglages du bureau, pas dans l'app.
+    pub shortcut_managed_by_desktop: bool,
+}
+
+#[tauri::command]
+pub async fn get_settings(
+    state: State<'_, AppState>,
+    active: State<'_, shortcut::ActiveShortcut>,
+) -> Result<Settings, String> {
+    let cfg = config::load(&state.config_path)?;
+    Ok(Settings {
+        discogs_token_set: cfg.discogs_token.is_some_and(|t| !t.trim().is_empty()),
+        shortcut: active.0.lock().map_err(|e| e.to_string())?.clone(),
+        shortcut_managed_by_desktop: shortcut::is_wayland(),
+    })
+}
+
+/// Vérifie le token auprès de Discogs avant de l'enregistrer.
+#[tauri::command]
+pub async fn set_discogs_token(state: State<'_, AppState>, token: String) -> Result<(), String> {
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err("Token vide".into());
+    }
+    DiscogsClient::new(&token)?
+        .search("test")
+        .await
+        .map_err(|e| format!("Token refusé par Discogs : {e}"))?;
+    let mut cfg = config::load(&state.config_path)?;
+    cfg.discogs_token = Some(token);
+    config::save(&state.config_path, &cfg)
+}
+
+/// Change le raccourci global ; en cas d'échec, l'ancien est remis en place.
+#[tauri::command]
+pub async fn set_shortcut(app: AppHandle, state: State<'_, AppState>, accel: String) -> Result<(), String> {
+    if shortcut::is_wayland() {
+        return Err("Sous Wayland, change le raccourci dans Paramètres → Clavier → Raccourcis (applications).".into());
+    }
+    let mut cfg = config::load(&state.config_path)?;
+    let previous = cfg.shortcut.clone().unwrap_or_else(|| shortcut::DEFAULT.into());
+    if let Err(e) = shortcut::register(&app, accel.trim()) {
+        let _ = shortcut::register(&app, &previous);
+        return Err(e);
+    }
+    cfg.shortcut = Some(accel.trim().to_string());
+    config::save(&state.config_path, &cfg)
+}
+
+#[tauri::command]
+pub fn hide_overlay(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+}
+
+// ───────────── Spotify ─────────────
+
+#[derive(serde::Serialize)]
+pub struct SpotifyStatus {
+    pub client_id_set: bool,
+    pub connected: bool,
+    /// URI à déclarer dans le dashboard Spotify (sans port).
+    pub redirect_uri: &'static str,
+}
+
+#[tauri::command]
+pub async fn spotify_status(state: State<'_, AppState>) -> Result<SpotifyStatus, String> {
+    let cfg = config::load(&state.config_path)?;
+    Ok(SpotifyStatus {
+        client_id_set: cfg.spotify_client_id.is_some_and(|c| !c.trim().is_empty()),
+        connected: cfg.spotify_refresh_token.is_some_and(|t| !t.is_empty()),
+        redirect_uri: spotify::REGISTERED_REDIRECT_URI,
+    })
+}
+
+#[tauri::command]
+pub async fn set_spotify_client_id(state: State<'_, AppState>, client_id: String) -> Result<(), String> {
+    let id = client_id.trim();
+    if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Client ID invalide : 32 caractères hexadécimaux attendus (dashboard Spotify → ton app).".into());
+    }
+    let mut cfg = config::load(&state.config_path)?;
+    if cfg.spotify_client_id.as_deref() != Some(id) {
+        cfg.spotify_refresh_token = None; // un token n'est valable que pour l'app qui l'a émis
+        *state.spotify_token.lock().map_err(|e| e.to_string())? = None;
+    }
+    cfg.spotify_client_id = Some(id.to_string());
+    config::save(&state.config_path, &cfg)
+}
+
+/// Ouvre la page d'autorisation Spotify et attend le retour sur un port local libre.
+#[tauri::command]
+pub async fn spotify_connect(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let cfg = config::load(&state.config_path)?;
+    let client_id = cfg
+        .spotify_client_id
+        .filter(|c| !c.is_empty())
+        .ok_or("Renseigne d'abord le Client ID Spotify (Réglages : Spotify).")?;
+    let pkce = spotify::pkce()?;
+    let (listener, port) = spotify::listen()?;
+    let redirect_uri = spotify::redirect_uri(port);
+    let expected = pkce.state.clone();
+    let waiter = tauri::async_runtime::spawn_blocking(move || spotify::wait_for_code(listener, &expected));
+    app.opener()
+        .open_url(spotify::authorize_url(&client_id, &pkce, &redirect_uri), None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let code = waiter.await.map_err(|e| e.to_string())??;
+    let tokens = spotify::exchange_code(&state.http, &client_id, &code, &pkce.verifier, &redirect_uri).await?;
+    let mut cfg = config::load(&state.config_path)?;
+    cfg.spotify_refresh_token = Some(tokens.refresh.ok_or("Spotify n'a pas renvoyé de refresh token")?);
+    config::save(&state.config_path, &cfg)?;
+    *state.spotify_token.lock().map_err(|e| e.to_string())? = Some((tokens.access, tokens.expires_at));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn spotify_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+    let mut cfg = config::load(&state.config_path)?;
+    cfg.spotify_refresh_token = None;
+    config::save(&state.config_path, &cfg)?;
+    *state.spotify_token.lock().map_err(|e| e.to_string())? = None;
+    Ok(())
+}
+
+async fn spotify_access_token(state: &AppState, force_refresh: bool) -> Result<String, String> {
+    if !force_refresh {
+        if let Some((token, exp)) = state.spotify_token.lock().map_err(|e| e.to_string())?.clone() {
+            if exp > std::time::Instant::now() {
+                return Ok(token);
+            }
+        }
+    }
+    let cfg = config::load(&state.config_path)?;
+    let (Some(client_id), Some(refresh)) = (cfg.spotify_client_id.clone(), cfg.spotify_refresh_token.clone()) else {
+        return Err("Spotify n'est pas connecté : palette → « Spotify : connecter ».".into());
+    };
+    let tokens = spotify::refresh(&state.http, &client_id, &refresh).await?;
+    // Spotify peut faire tourner le refresh token : on garde le nouveau.
+    if let Some(new_refresh) = tokens.refresh.filter(|r| *r != refresh) {
+        let mut cfg = cfg;
+        cfg.spotify_refresh_token = Some(new_refresh);
+        config::save(&state.config_path, &cfg)?;
+    }
+    *state.spotify_token.lock().map_err(|e| e.to_string())? = Some((tokens.access.clone(), tokens.expires_at));
+    Ok(tokens.access)
+}
+
+/// Appel API avec un nouvel essai après rafraîchissement si le token a été révoqué entre-temps.
+async fn spotify_call(
+    state: &AppState,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<Option<serde_json::Value>, spotify::ApiError> {
+    let token = spotify_access_token(state, false).await.map_err(spotify::ApiError::Other)?;
+    match spotify::call(&state.http, &token, method.clone(), path, body.clone()).await {
+        Err(spotify::ApiError::Unauthorized) => {
+            let token = spotify_access_token(state, true).await.map_err(spotify::ApiError::Other)?;
+            spotify::call(&state.http, &token, method, path, body).await
+        }
+        other => other,
+    }
+}
+
+fn vinyl_or_err(state: &AppState, id: i64) -> Result<Vinyl, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::get(&conn, id)?.ok_or_else(|| format!("Vinyle {id} introuvable"))
+}
+
+#[tauri::command]
+pub async fn spotify_find_albums(state: State<'_, AppState>, id: i64) -> Result<Vec<spotify::AlbumMatch>, String> {
+    let v = vinyl_or_err(&state, id)?;
+    find_albums(&state, &v.artist, &v.title).await
+}
+
+async fn find_albums(state: &AppState, artist: &str, title: &str) -> Result<Vec<spotify::AlbumMatch>, String> {
+    let search = |q: String| async move {
+        let mut url = url::Url::parse("https://x/search").expect("URL fixe");
+        url.query_pairs_mut().append_pair("q", &q).append_pair("type", "album").append_pair("limit", "10");
+        let path = format!("/search?{}", url.query().unwrap_or(""));
+        spotify_call(state, reqwest::Method::GET, &path, None)
+            .await
+            .map(|v| v.map(|v| spotify::map_albums(&v)).unwrap_or_default())
+    };
+    let strict = search(spotify::search_query(artist, title)).await?;
+    if !strict.is_empty() {
+        return Ok(strict);
+    }
+    // Recherche stricte vide (titres approximatifs côté Discogs) : recherche libre.
+    Ok(search(format!("{artist} {title}")).await?)
+}
+
+/// Lance l'album du disque (ou une de ses pistes) sur l'appareil Spotify actif.
+/// Sans album associé, prend la meilleure correspondance et l'enregistre.
+#[tauri::command]
+pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32>) -> Result<Vinyl, String> {
+    let mut v = vinyl_or_err(&state, id)?;
+    let album_id = match v.spotify_album_id.clone() {
+        Some(a) => a,
+        None => {
+            let candidates = find_albums(&state, &v.artist, &v.title).await?;
+            let best = spotify::best_match(&candidates, &v.artist, &v.title)
+                .ok_or_else(|| format!("Aucun album Spotify trouvé pour {} — {}", v.artist, v.title))?;
+            let album_id = candidates[best].id.clone();
+            let conn = state.db.lock().map_err(|e| e.to_string())?;
+            v = db::set_spotify_album(&conn, id, Some(album_id.clone()))?.ok_or("Vinyle introuvable")?;
+            album_id
+        }
+    };
+    let body = spotify::play_body(&album_id, track);
+    match spotify_call(&state, reqwest::Method::PUT, "/me/player/play", Some(body.clone())).await {
+        Err(spotify::ApiError::NoActiveDevice) => {
+            let devices = spotify_call(&state, reqwest::Method::GET, "/me/player/devices", None).await?;
+            let device = devices
+                .as_ref()
+                .and_then(spotify::pick_device)
+                .ok_or(spotify::ApiError::NoActiveDevice)?;
+            spotify_call(&state, reqwest::Method::PUT, &format!("/me/player/play?device_id={device}"), Some(body)).await?;
+        }
+        other => {
+            other?;
+        }
+    }
+    Ok(v)
+}
+
+#[tauri::command]
+pub async fn spotify_control(state: State<'_, AppState>, action: String) -> Result<(), String> {
+    let (method, path) = match action.as_str() {
+        "pause" => (reqwest::Method::PUT, "/me/player/pause"),
+        "resume" => (reqwest::Method::PUT, "/me/player/play"),
+        "next" => (reqwest::Method::POST, "/me/player/next"),
+        "previous" => (reqwest::Method::POST, "/me/player/previous"),
+        other => return Err(format!("Action Spotify inconnue : {other}")),
+    };
+    spotify_call(&state, method, path, None).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn spotify_now_playing(state: State<'_, AppState>) -> Result<Option<spotify::NowPlaying>, String> {
+    let v = spotify_call(&state, reqwest::Method::GET, "/me/player", None).await;
+    match v {
+        Ok(v) => Ok(v.as_ref().and_then(spotify::map_now_playing)),
+        // Rien en cours de lecture : pas une erreur pour l'affichage.
+        Err(spotify::ApiError::NoActiveDevice) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}

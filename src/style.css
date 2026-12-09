@@ -1,0 +1,309 @@
+/* DA reprise de cts-live : noir profond, trame de points, mono en petites capitales, accent rouge. */
+:root {
+  --bg: #07080a;
+  --panel: rgb(13 15 18 / 0.95);
+  --line: rgb(255 255 255 / 0.07);
+  --text: #f4f4f5;
+  --text-2: #d4d4d8;
+  --muted: #71717a;
+  --faint: #52525b;
+  --ghost: #3f3f46;
+  --accent: #ff3b3b;
+  --accent-soft: rgb(255 59 59 / 0.12);
+  --font-sans: "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #a1a1aa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.panel {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 16px;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.panel-title::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.meta,
+.label {
+  color: var(--faint);
+  text-transform: uppercase;
+}
+
+.badge {
+  display: inline-block;
+  border-radius: 2px;
+  background: var(--accent);
+  padding: 0 6px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #000;
+  text-transform: uppercase;
+}
+
+.big {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.hatch {
+  height: 12px;
+  margin: 12px 0;
+  color: var(--ghost);
+  background: repeating-linear-gradient(-60deg, currentColor 0 1.5px, transparent 1.5px 6px);
+}
+
+.dot-grid {
+  background-image: radial-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.scanlines {
+  background: repeating-linear-gradient(to bottom, rgb(255 255 255 / 0.025) 0 1px, transparent 1px 3px);
+}
+
+.field {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0;
+}
+
+.field > :first-child {
+  flex-shrink: 0;
+  color: var(--faint);
+  text-transform: uppercase;
+}
+
+.field > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--text-2);
+}
+
+.error {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ───────────── Thème « Jazz » : coffee table, vinyle moderne ─────────────
+   Noyer sombre, crème, laiton. Serif éditorial pour les titres, sans-serif doux
+   pour le reste. Pas de trame, pas de hachures : du calme et de l'espace. */
+:root[data-theme="jazz"] {
+  --panel: rgb(30 23 18 / 0.9);
+  --line: rgb(255 236 210 / 0.08);
+  --text: #f3e9da;
+  --text-2: #e4d6c2;
+  --muted: #a8977f;
+  --faint: #857562;
+  --ghost: #55493d;
+  --accent: #c8955a;
+  --accent-soft: rgb(200 149 90 / 0.14);
+  --font-sans: "Fraunces Variable", Georgia, serif;
+  --font-mono: "DM Sans Variable", system-ui, sans-serif;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+:root[data-theme="jazz"] .overlay {
+  background: radial-gradient(120% 90% at 30% 0%, rgb(58 38 24 / 0.82), rgb(14 10 8 / 0.9) 70%);
+  backdrop-filter: blur(6px);
+  gap: 28px;
+}
+:root[data-theme="jazz"] .dot-grid {
+  background-image: none;
+}
+:root[data-theme="jazz"] .scanlines {
+  display: none;
+}
+:root[data-theme="jazz"] .vignette {
+  background: radial-gradient(ellipse at center, transparent 60%, rgb(0 0 0 / 0.45));
+}
+
+:root[data-theme="jazz"] .panel {
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow: 0 30px 60px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 240 220 / 0.05);
+}
+:root[data-theme="jazz"] .panel-title {
+  font-family: var(--font-sans);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--text);
+}
+:root[data-theme="jazz"] .panel-title::before {
+  width: 10px;
+  height: 10px;
+  background: radial-gradient(circle, var(--accent) 0 28%, #1a120d 30% 100%);
+  box-shadow: 0 0 0 1px rgb(255 236 210 / 0.15);
+}
+:root[data-theme="jazz"] .meta,
+:root[data-theme="jazz"] .label,
+:root[data-theme="jazz"] .field > :first-child {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 12px;
+}
+:root[data-theme="jazz"] .badge {
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 1px 10px;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root[data-theme="jazz"] .big {
+  font-weight: 350;
+  letter-spacing: -0.01em;
+}
+:root[data-theme="jazz"] .hatch {
+  height: 1px;
+  margin: 16px 0;
+  background: linear-gradient(90deg, transparent, rgb(255 236 210 / 0.14), transparent);
+}
+
+/* Bac : bois chaud, halo doux au lieu du néon. */
+:root[data-theme="jazz"] .crate {
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.35));
+  border-color: rgb(255 236 210 / 0.05);
+  border-radius: 12px;
+}
+:root[data-theme="jazz"] .sleeve {
+  border-radius: 3px;
+}
+:root[data-theme="jazz"] .sleeve.on {
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 236 210 / 0.2);
+}
+:root[data-theme="jazz"] .noart {
+  text-transform: none;
+  font-family: var(--font-sans);
+  font-style: italic;
+}
+
+/* Palette */
+:root[data-theme="jazz"] .caret {
+  font-style: italic;
+}
+:root[data-theme="jazz"] .prompt input,
+:root[data-theme="jazz"] .palette textarea {
+  font-family: var(--font-sans);
+  font-weight: 350;
+  font-size: 22px;
+}
+:root[data-theme="jazz"] .palette textarea {
+  font-size: 15px;
+  border-radius: 10px;
+}
+:root[data-theme="jazz"] .palette li {
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+:root[data-theme="jazz"] .palette li .sq {
+  display: none;
+}
+:root[data-theme="jazz"] .palette li.active {
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+:root[data-theme="jazz"] .palette li .hint {
+  text-transform: none;
+  font-family: var(--font-sans);
+  font-style: italic;
+}
+:root[data-theme="jazz"] .palette .thin {
+  height: 1px;
+  background: rgb(255 236 210 / 0.08);
+}
+:root[data-theme="jazz"] .capture {
+  border-radius: 12px;
+  border-style: solid;
+}
+:root[data-theme="jazz"] .link {
+  text-transform: none;
+  font-style: italic;
+}
+
+/* Inspecteur : pochette posée sur la table, vinyle qui dépasse. */
+:root[data-theme="jazz"] .title {
+  font-size: 26px;
+  font-style: italic;
+}
+:root[data-theme="jazz"] .cover img {
+  border-radius: 3px;
+  box-shadow: 0 24px 50px rgb(0 0 0 / 0.55);
+}
+:root[data-theme="jazz"] .inspector .thin {
+  height: 1px;
+  background: rgb(255 236 210 / 0.08);
+}
+:root[data-theme="jazz"] .tracks .pos {
+  font-family: var(--font-sans);
+  font-style: italic;
+}
+:root[data-theme="jazz"] .footer {
+  text-transform: none;
+  letter-spacing: 0.04em;
+}

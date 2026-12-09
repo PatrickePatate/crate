@@ -1,0 +1,105 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Track {
+    pub position: String,
+    pub title: String,
+    pub duration: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Vinyl {
+    pub id: i64,
+    pub discogs_id: i64,
+    pub artist: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub label: Option<String>,
+    pub genres: Vec<String>,
+    pub cover_path: Option<String>,
+    pub tracklist: Vec<Track>,
+    pub spotify_album_id: Option<String>,
+    pub purchase_date: Option<String>,
+    pub condition: Option<String>,
+    pub notes: Option<String>,
+    pub added_at: String,
+}
+
+/// Enregistrement complet inséré en base (données Discogs + champs perso).
+#[derive(Debug, Clone)]
+pub struct NewVinylRecord {
+    pub discogs_id: i64,
+    pub artist: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub label: Option<String>,
+    pub genres: Vec<String>,
+    pub cover_path: Option<String>,
+    pub tracklist: Vec<Track>,
+    pub purchase_date: Option<String>,
+    pub condition: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortKey {
+    Artist,
+    Year,
+    AddedAt,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VinylFilters {
+    pub search: Option<String>,
+    pub artist: Option<String>,
+    pub decade: Option<i64>,
+    pub genre: Option<String>,
+    pub sort: Option<SortKey>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewVinyl {
+    pub discogs_id: i64,
+    pub purchase_date: Option<String>,
+    pub condition: Option<String>,
+    pub notes: Option<String>,
+}
+
+/// Mise à jour partielle : un champ absent n'est pas modifié ;
+/// une chaîne vide efface le champ (NULL en base).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VinylUpdate {
+    pub artist: Option<String>,
+    pub title: Option<String>,
+    pub year: Option<i64>,
+    pub label: Option<String>,
+    pub purchase_date: Option<String>,
+    pub condition: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiscogsSearchResult {
+    pub id: i64,
+    pub title: String,
+    pub year: Option<i64>,
+    pub label: Option<String>,
+    pub thumb: Option<String>,
+    pub cover_image: Option<String>,
+    pub format: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DiscogsRelease {
+    pub id: i64,
+    pub artist: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub label: Option<String>,
+    pub genres: Vec<String>,
+    pub cover_image: Option<String>,
+    pub tracklist: Vec<Track>,
+}

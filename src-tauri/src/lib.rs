@@ -1,0 +1,115 @@
+mod commands;
+mod config;
+mod covers;
+mod db;
+mod discogs;
+mod models;
+mod shortcut;
+mod spotify;
+
+use std::sync::Mutex;
+
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_global_shortcut::ShortcutState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        shortcut::toggle_overlay(app);
+                    }
+                })
+                .build(),
+        )
+        .manage(shortcut::ActiveShortcut::default())
+        .on_window_event(|window, event| {
+            // L'overlay ne se ferme jamais : elle se cache (l'app vit dans la barre système).
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .setup(|app| {
+            let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            let covers_dir = app_data.join("covers");
+            std::fs::create_dir_all(&covers_dir).map_err(|e| e.to_string())?;
+            let conn = db::init(&app_data.join("crate.db"))?;
+            let config_path = config::resolve_config_path(app.handle());
+            let accel = config::load(&config_path)
+                .ok()
+                .and_then(|c| c.shortcut)
+                .unwrap_or_else(|| shortcut::DEFAULT.into());
+            app.manage(commands::AppState {
+                db: Mutex::new(conn),
+                http: reqwest::Client::new(),
+                config_path,
+                covers_dir,
+                spotify_token: Mutex::new(None),
+            });
+            if let Err(e) = shortcut::register(app.handle(), &accel) {
+                eprintln!("{e}");
+            }
+
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &MenuItem::with_id(app, "open", "Ouvrir Crate", true, None::<&str>)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, "quit", "Quitter Crate", true, None::<&str>)?,
+                ],
+            )?;
+            TrayIconBuilder::with_id("crate")
+                .icon(app.default_window_icon().cloned().ok_or("icône manquante")?)
+                .tooltip("Crate")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => shortcut::toggle_overlay(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        shortcut::toggle_overlay(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::discogs_search,
+            commands::add_vinyl,
+            commands::list_vinyls,
+            commands::get_vinyl,
+            commands::update_vinyl,
+            commands::delete_vinyl,
+            commands::set_spotify_album,
+            commands::get_settings,
+            commands::set_discogs_token,
+            commands::set_shortcut,
+            commands::hide_overlay,
+            commands::spotify_status,
+            commands::set_spotify_client_id,
+            commands::spotify_connect,
+            commands::spotify_disconnect,
+            commands::spotify_find_albums,
+            commands::spotify_play,
+            commands::spotify_control,
+            commands::spotify_now_playing,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
