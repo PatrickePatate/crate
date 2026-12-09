@@ -1,5 +1,4 @@
 {
-  "discogs_token": "REMPLACE_PAR_TON_TOKEN_Discogs",
-  "spotify_client_id": "REMPLACE_PAR_TON_CLIENT_ID_Spotify",
-  "spotify_refresh_token": ""
+  "spotify_client_id": "CLIENT_ID_DE_TON_APP_SPOTIFY",
+  "shortcut": "Super+Alt+V"
 }

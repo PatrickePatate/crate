@@ -19,7 +19,7 @@ npm run tauri dev      # fenêtre de dev avec hot-reload
 npm run tauri build    # build release packagé
 ```
 
-## Configuration des secrets (jamais versionnés)
+## Utilisation
 
 Crate vit dans la barre système (icône en haut de l'écran) : pas de fenêtre au
 démarrage. Le raccourci global (**Super+Alt+V** par défaut) ou l'icône → « Ouvrir Crate »
@@ -29,21 +29,28 @@ classique : tout se fait depuis la palette (recherche Discogs, état, notes, ré
 Échap revient en arrière puis ferme ; un clic à côté ferme aussi.
 
 - **Windows / macOS / Linux X11** : le raccourci se change dans la palette
-  (« Changer le raccourci clavier »).
+  (« Réglages : raccourci clavier »).
 - **Linux Wayland (GNOME…)** : il passe par le portail XDG GlobalShortcuts. Au premier
   lancement, le bureau demande de confirmer la touche ; pour la changer ensuite :
   Paramètres → Clavier → Raccourcis clavier → Applications.
-Le token Discogs se saisit via « Configurer le token Discogs » : il est vérifié
-auprès de Discogs puis enregistré dans le dossier de config de l'app.
 
-Optionnel en dev : un `config.local.json` à la racine du projet (voir
-`config.example.json`) est prioritaire, et c'est alors lui que l'app modifie.
+## Configuration et secrets
+
+Tout se règle depuis la palette ; aucun fichier à éditer.
+
+- **Secrets** (token Discogs, refresh token Spotify) : rangés dans le trousseau du
+  système (GNOME Keyring / KWallet, Keychain macOS, Credential Manager Windows).
+  Ceux d'anciennes versions, restés en clair dans la config, y sont déplacés au
+  démarrage. Sans trousseau disponible, ils restent dans la config (repli).
+- **Le reste** (Client ID Spotify, raccourci) : `config.json` dans le dossier de
+  config de l'app. En dev, un `config.local.json` à la racine du projet (voir
+  `config.example.json`) est prioritaire.
 
 ### Token Discogs
 
 1. Connecte-toi sur https://www.discogs.com
 2. Va dans **Settings → Developers** (https://www.discogs.com/settings/developers)
-3. Clique sur **Generate new token**, puis colle-le dans la palette (« Configurer le token Discogs »).
+3. Clique sur **Generate new token**, puis colle-le dans la palette (« Réglages : token Discogs »).
 
 ### Spotify (lecture, Premium requis)
 
@@ -71,7 +78,8 @@ ouvert sur au moins un appareil.
 - **Importer ma collection Discogs** : ajoute les disques de ta collection Discogs
   absents de Crate (1 disque/s, limite de l'API).
 - **Disque ouvert (⏎)** : écouter sur Spotify (album ou piste, recalée par titre sur
-  l'édition Spotify) ou YouTube, modifier artiste/titre/année/label/date
+  l'édition Spotify), ou ouvrir l'album sur YouTube, Deezer, Apple Music ou Bandcamp
+  (sources dans `src/lib/sources.ts`), modifier artiste/titre/année/label/date
   d'achat/notes/état, retirer de la collection.
 - **Bac** : trier par date d'ajout/artiste/année, filtrer par décennie ou genre ; la
   recherche porte aussi sur le label, l'année et les genres.

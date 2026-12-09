@@ -105,7 +105,7 @@ fn ensure_desktop_entry(app_id: &str) {
     }
     let Ok(exe) = std::env::current_exe() else { return };
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Crate\nComment=Ma collection de vinyles\nExec=\"{}\"\nIcon=media-optical\nTerminal=false\nCategories=AudioVideo;Audio;\n",
+        "[Desktop Entry]\nType=Application\nName=Crate\nComment=Ma collection de vinyles\nExec=\"{}\"\nIcon=media-optical\nTerminal=false\nCategories=AudioVideo;Audio;\nNoDisplay=true\n",
         exe.display()
     );
     if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, entry)) {

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { LINK_SOURCES } from "../lib/sources";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, type DiscogsSearchResult, type Settings, type SpotifyAlbum } from "../lib/api";
 import { useCollection } from "../composables/useCollection";
@@ -295,17 +296,16 @@ const items = computed<Item[]>(() => {
   ];
   const contextual: Item[] = v
     ? [
-        {
-          id: "youtube",
-          label: "Écouter sur YouTube",
+        ...LINK_SOURCES.map((src) => ({
+          id: `src-${src.id}`,
+          label: `Écouter sur ${src.name}`,
           hint: "navigateur",
           run: () =>
-            attempt("Ouverture de YouTube…", async () => {
-              const q = encodeURIComponent(`${v.artist} ${v.title} full album`);
-              await openUrl(`https://www.youtube.com/results?search_query=${q}`);
+            attempt(`Ouverture de ${src.name}…`, async () => {
+              await openUrl(src.url(v));
               hideOverlay();
             }),
-        },
+        })),
         { id: "condition", label: `État du disque`, hint: v.condition ?? "non renseigné", run: () => setMode("condition") },
         ...(Object.keys(FIELDS) as Field[]).map((f) => ({
           id: `edit-${f}`,

@@ -4,6 +4,7 @@ mod covers;
 mod db;
 mod discogs;
 mod models;
+mod secrets;
 mod shortcut;
 mod spotify;
 
@@ -44,6 +45,16 @@ pub fn run() {
             std::fs::create_dir_all(&covers_dir).map_err(|e| e.to_string())?;
             let conn = db::init(&app_data.join("crate.db"))?;
             let config_path = config::resolve_config_path(app.handle());
+            // Secrets encore en clair (anciennes versions) : déplacés vers le trousseau.
+            if let Ok(mut cfg) = config::load(&config_path) {
+                let moved = secrets::migrate(&secrets::Keyring, secrets::DISCOGS_TOKEN, &mut cfg.discogs_token)
+                    | secrets::migrate(&secrets::Keyring, secrets::SPOTIFY_REFRESH, &mut cfg.spotify_refresh_token);
+                if moved {
+                    if let Err(e) = config::save(&config_path, &cfg) {
+                        eprintln!("migration des secrets : {e}");
+                    }
+                }
+            }
             let accel = config::load(&config_path)
                 .ok()
                 .and_then(|c| c.shortcut)

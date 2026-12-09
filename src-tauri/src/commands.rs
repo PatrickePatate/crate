@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use tauri::State;
 
 use crate::models::*;
+use crate::secrets::{self, Keyring};
 use crate::{config, covers, db, discogs::DiscogsClient, shortcut, spotify};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -19,10 +20,8 @@ pub struct AppState {
 
 fn discogs_client(state: &AppState) -> Result<DiscogsClient, String> {
     let cfg = config::load(&state.config_path)?;
-    let token = cfg
-        .discogs_token
-        .filter(|t| !t.is_empty())
-        .ok_or("Token Discogs non configuré : ouvre la palette (icône Crate ou raccourci global) → « Configurer le token Discogs ».")?;
+    let token = secrets::read(&Keyring, secrets::DISCOGS_TOKEN, &cfg.discogs_token)
+        .ok_or("Token Discogs non configuré : ouvre la palette (icône Crate ou raccourci global) → « Réglages : token Discogs ».")?;
     DiscogsClient::new(&token)
 }
 
@@ -195,7 +194,7 @@ pub async fn get_settings(
 ) -> Result<Settings, String> {
     let cfg = config::load(&state.config_path)?;
     Ok(Settings {
-        discogs_token_set: cfg.discogs_token.is_some_and(|t| !t.trim().is_empty()),
+        discogs_token_set: secrets::read(&Keyring, secrets::DISCOGS_TOKEN, &cfg.discogs_token).is_some(),
         shortcut: active.0.lock().map_err(|e| e.to_string())?.clone(),
         shortcut_managed_by_desktop: shortcut::is_wayland(),
     })
@@ -213,7 +212,7 @@ pub async fn set_discogs_token(state: State<'_, AppState>, token: String) -> Res
         .await
         .map_err(|e| format!("Token refusé par Discogs : {e}"))?;
     let mut cfg = config::load(&state.config_path)?;
-    cfg.discogs_token = Some(token);
+    secrets::write(&Keyring, secrets::DISCOGS_TOKEN, Some(&token), &mut cfg.discogs_token);
     config::save(&state.config_path, &cfg)
 }
 
@@ -255,7 +254,7 @@ pub async fn spotify_status(state: State<'_, AppState>) -> Result<SpotifyStatus,
     let cfg = config::load(&state.config_path)?;
     Ok(SpotifyStatus {
         client_id_set: cfg.spotify_client_id.is_some_and(|c| !c.trim().is_empty()),
-        connected: cfg.spotify_refresh_token.is_some_and(|t| !t.is_empty()),
+        connected: secrets::read(&Keyring, secrets::SPOTIFY_REFRESH, &cfg.spotify_refresh_token).is_some(),
         redirect_uri: spotify::REGISTERED_REDIRECT_URI,
     })
 }
@@ -268,7 +267,8 @@ pub async fn set_spotify_client_id(state: State<'_, AppState>, client_id: String
     }
     let mut cfg = config::load(&state.config_path)?;
     if cfg.spotify_client_id.as_deref() != Some(id) {
-        cfg.spotify_refresh_token = None; // un token n'est valable que pour l'app qui l'a émis
+        // Un token n'est valable que pour l'app qui l'a émis.
+        secrets::write(&Keyring, secrets::SPOTIFY_REFRESH, None, &mut cfg.spotify_refresh_token);
         *state.spotify_token.lock().map_err(|e| e.to_string())? = None;
     }
     cfg.spotify_client_id = Some(id.to_string());
@@ -295,7 +295,8 @@ pub async fn spotify_connect(app: AppHandle, state: State<'_, AppState>) -> Resu
     let code = waiter.await.map_err(|e| e.to_string())??;
     let tokens = spotify::exchange_code(&state.http, &client_id, &code, &pkce.verifier, &redirect_uri).await?;
     let mut cfg = config::load(&state.config_path)?;
-    cfg.spotify_refresh_token = Some(tokens.refresh.ok_or("Spotify n'a pas renvoyé de refresh token")?);
+    let refresh = tokens.refresh.ok_or("Spotify n'a pas renvoyé de refresh token")?;
+    secrets::write(&Keyring, secrets::SPOTIFY_REFRESH, Some(&refresh), &mut cfg.spotify_refresh_token);
     config::save(&state.config_path, &cfg)?;
     *state.spotify_token.lock().map_err(|e| e.to_string())? = Some((tokens.access, tokens.expires_at));
     Ok(())
@@ -304,7 +305,7 @@ pub async fn spotify_connect(app: AppHandle, state: State<'_, AppState>) -> Resu
 #[tauri::command]
 pub async fn spotify_disconnect(state: State<'_, AppState>) -> Result<(), String> {
     let mut cfg = config::load(&state.config_path)?;
-    cfg.spotify_refresh_token = None;
+    secrets::write(&Keyring, secrets::SPOTIFY_REFRESH, None, &mut cfg.spotify_refresh_token);
     config::save(&state.config_path, &cfg)?;
     *state.spotify_token.lock().map_err(|e| e.to_string())? = None;
     Ok(())
@@ -319,14 +320,15 @@ async fn spotify_access_token(state: &AppState, force_refresh: bool) -> Result<S
         }
     }
     let cfg = config::load(&state.config_path)?;
-    let (Some(client_id), Some(refresh)) = (cfg.spotify_client_id.clone(), cfg.spotify_refresh_token.clone()) else {
+    let refresh = secrets::read(&Keyring, secrets::SPOTIFY_REFRESH, &cfg.spotify_refresh_token);
+    let (Some(client_id), Some(refresh)) = (cfg.spotify_client_id.clone(), refresh) else {
         return Err("Spotify n'est pas connecté : palette → « Spotify : connecter ».".into());
     };
     let tokens = spotify::refresh(&state.http, &client_id, &refresh).await?;
     // Spotify peut faire tourner le refresh token : on garde le nouveau.
     if let Some(new_refresh) = tokens.refresh.filter(|r| *r != refresh) {
         let mut cfg = cfg;
-        cfg.spotify_refresh_token = Some(new_refresh);
+        secrets::write(&Keyring, secrets::SPOTIFY_REFRESH, Some(&new_refresh), &mut cfg.spotify_refresh_token);
         config::save(&state.config_path, &cfg)?;
     }
     *state.spotify_token.lock().map_err(|e| e.to_string())? = Some((tokens.access.clone(), tokens.expires_at));

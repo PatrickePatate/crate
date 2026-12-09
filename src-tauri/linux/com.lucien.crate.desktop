@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Crate
+Comment=Ma collection de vinyles
+Exec=crate
+Icon=crate
+Terminal=false
+Categories=AudioVideo;Audio;
+# Identité pour le portail de raccourcis (Wayland) ; le menu utilise crate.desktop.
+NoDisplay=true
