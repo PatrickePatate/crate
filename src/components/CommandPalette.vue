@@ -83,8 +83,14 @@ async function attempt(label: string, fn: () => Promise<void>) {
 
 const BARCODE = /^\d{8,14}$/;
 
+// Recherche Discogs affichée : le champ la garde, modifiable, pour la relancer autrement.
+const discogsQuery = ref("");
+
 async function searchDiscogs(q: string) {
+  q = q.trim();
   setMode("discogs");
+  query.value = q;
+  discogsQuery.value = q;
   discogsResults.value = [];
   const barcode = BARCODE.test(q.replace(/\s/g, ""));
   await attempt(barcode ? `Code-barres ${q} sur Discogs…` : `Recherche « ${q} » sur Discogs…`, async () => {
@@ -370,7 +376,8 @@ const items = computed<Item[]>(() => {
 });
 
 const filtered = computed(() => {
-  const words = query.value.toLowerCase().split(/\s+/).filter(Boolean);
+  // En mode Discogs, le texte est une nouvelle recherche, pas un filtre local.
+  const words = mode.value === "discogs" ? [] : query.value.toLowerCase().split(/\s+/).filter(Boolean);
   const list = items.value
     .filter((c) => {
       const hay = `${c.label} ${c.keywords ?? ""}`.toLowerCase();
@@ -386,10 +393,17 @@ const filtered = computed(() => {
       list.push({ id: "discogs-search", label: `Chercher « ${q} » sur Discogs`, hint: "⏎", run: () => searchDiscogs(q) });
     }
   }
+  if (mode.value === "discogs" && q && q !== discogsQuery.value) {
+    list.unshift({ id: "discogs-refine", label: `Rechercher « ${q} » sur Discogs`, hint: "⏎", run: () => searchDiscogs(q) });
+  }
   return list;
 });
 
 watch([query, mode], () => (active.value = 0));
+// La liste suit la sélection au clavier.
+watch(active, () =>
+  nextTick(() => document.getElementById(`cmd-${filtered.value[active.value]?.id}`)?.scrollIntoView({ block: "nearest" })),
+);
 // Le bac et l'inspecteur suivent le disque sous le curseur.
 watch(
   () => filtered.value[active.value]?.vinylId,
@@ -397,7 +411,7 @@ watch(
 );
 
 const placeholder = computed(() => {
-  if (mode.value === "discogs") return "Filtrer les résultats Discogs…";
+  if (mode.value === "discogs") return "Modifie la recherche puis ⏎ pour relancer Discogs…";
   if (mode.value === "condition") return "État du disque…";
   if (mode.value === "confirm") return "Confirmer ?";
   if (mode.value === "spotifyAlbums") return "Filtrer les albums Spotify…";
