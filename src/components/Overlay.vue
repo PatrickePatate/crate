@@ -26,15 +26,24 @@ onMounted(async () => {
   unlisten = await listen("palette-shown", async () => {
     const el = root.value;
     if (!el) return;
-    // Sous Wayland la fenêtre est agrandie après son affichage : on reste invisible
-    // jusqu'à la taille de l'écran, sinon le voile semble grandir.
+    // La fenêtre peut être redimensionnée juste après son affichage (Wayland) : on reste
+    // invisible jusqu'à ce que sa taille ne bouge plus, sinon le contenu saute.
     el.style.visibility = "hidden";
-    if (window.innerWidth < screen.width - 1) {
-      await new Promise<void>((done) => {
-        const t = window.setTimeout(done, 800);
-        window.addEventListener("resize", () => (window.clearTimeout(t), done()), { once: true });
-      });
-    }
+    await new Promise<void>((done) => {
+      let settle = window.setTimeout(finish, 120);
+      const cap = window.setTimeout(finish, 800);
+      const onResize = () => {
+        window.clearTimeout(settle);
+        settle = window.setTimeout(finish, 120);
+      };
+      function finish() {
+        window.clearTimeout(settle);
+        window.clearTimeout(cap);
+        window.removeEventListener("resize", onResize);
+        done();
+      }
+      window.addEventListener("resize", onResize);
+    });
     el.style.visibility = "";
     el.getAnimations().forEach((a) => {
       a.cancel();

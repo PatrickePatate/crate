@@ -19,17 +19,16 @@ pub fn toggle_overlay(app: &AppHandle) {
         let _ = w.hide();
         let _ = w.emit("overlay-hidden", ());
     } else {
-        // Overlay : couvre tout l'écran courant (fenêtre transparente, sans bordure).
-        // Pas de set_fullscreen : sous GNOME, une fenêtre plein écran perd sa transparence.
-        if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+        // Overlay : couvre l'écran courant (fenêtre transparente, sans bordure).
+        // Linux : maximisée (garde la transparence, contrairement au plein écran sous GNOME),
+        // l'état persiste entre deux affichages : plus de redimensionnement à chaque ouverture.
+        if cfg!(target_os = "linux") {
+            let _ = w.maximize();
+        } else if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
             let _ = w.set_position(*m.position());
             let _ = w.set_size(*m.size());
         }
         let _ = w.show();
-        // Sous Wayland, une taille demandée avant l'affichage peut être ignorée : on la redemande.
-        if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
-            let _ = w.set_size(*m.size());
-        }
         let _ = w.set_focus();
         let _ = w.emit("palette-shown", ());
     }
