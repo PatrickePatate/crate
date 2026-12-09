@@ -8,7 +8,7 @@ import { api, type DiscogsSearchResult, type Settings, type SpotifyAlbum } from 
 import { useCollection } from "../composables/useCollection";
 import StatsView from "./StatsView.vue";
 import { coverSrc } from "../lib/cover";
-import { useSelection } from "../composables/useSelection";
+import { preview, useSelection } from "../composables/useSelection";
 import { THEMES, theme } from "../composables/useTheme";
 import { control, hideOverlay, stopPolling, nowPlaying, refreshNowPlaying, refreshStatus, startPolling, status as spotify } from "../composables/useSpotify";
 
@@ -27,7 +27,7 @@ interface Item {
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -41,7 +41,7 @@ const FIELDS: Record<Field, string> = {
 };
 const field = ref<Field>("notes");
 
-const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall"];
+const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall", "preview"];
 const WALL_COLS = 4;
 const grp = (group: string, list: Item[]): Item[] => list.map((it) => ({ ...it, group }));
 
@@ -64,6 +64,7 @@ const shortcutBox = ref<HTMLElement | null>(null);
 const root = ref<HTMLElement | null>(null);
 
 function setMode(m: Mode) {
+  if (m !== "preview") preview.value = null;
   mode.value = m;
   query.value = "";
   captured.value = "";
@@ -102,7 +103,7 @@ async function searchDiscogs(q: string) {
     discogsResults.value = barcode ? await api.discogsSearchBarcode(q) : await api.discogsSearch(q);
   });
   // Un code-barres qui ne correspond qu'à un pressage : ajout direct.
-  if (barcode && discogsResults.value.length === 1) addFromDiscogs(discogsResults.value[0]);
+  if (barcode && discogsResults.value.length === 1) openPreview(discogsResults.value[0]);
 }
 
 const importProgress = ref<string | null>(null);
@@ -123,7 +124,31 @@ function importCollection() {
   });
 }
 
-function addFromDiscogs(r: DiscogsSearchResult) {
+/** Ouvre la fiche Discogs sans rien enregistrer : l'ajout est une action à part. */
+function openPreview(r: DiscogsSearchResult) {
+  attempt(`Fiche de ${r.title}…`, async () => {
+    const rel = await api.discogsRelease(r.id);
+    setMode("preview");
+    preview.value = {
+      id: -rel.id,
+      discogs_id: rel.id,
+      artist: rel.artist,
+      title: rel.title,
+      year: rel.year,
+      label: rel.label,
+      genres: rel.genres,
+      cover_path: rel.cover_image ?? r.cover_image ?? r.thumb,
+      tracklist: rel.tracklist,
+      spotify_album_id: null,
+      purchase_date: null,
+      condition: null,
+      notes: null,
+      added_at: "",
+    };
+  });
+}
+
+function addFromDiscogs(r: { id: number; title: string }) {
   attempt(`Ajout de ${r.title}…`, async () => {
     const v = await add({ discogs_id: r.id });
     currentId.value = v.id;
@@ -231,8 +256,32 @@ const items = computed<Item[]>(() => {
         label: r.title,
         hint: [r.year, r.format].filter(Boolean).join(" · "),
         thumb: r.thumb || r.cover_image,
-        run: () => addFromDiscogs(r),
+        run: () => openPreview(r),
       }));
+    case "preview": {
+      const p = preview.value;
+      if (!p) return [];
+      const owned = state.all.find((x) => x.discogs_id === p.discogs_id);
+      return [
+        owned
+          ? {
+              id: "pv-open",
+              label: "Déjà dans ta collection : ouvrir",
+              run: () => {
+                setMode("commands");
+                currentId.value = owned.id;
+              },
+            }
+          : { id: "pv-add", label: "Ajouter à ma collection", hint: "⏎", run: () => addFromDiscogs({ id: p.discogs_id, title: p.title }) },
+        ...LINK_SOURCES.map((src) => ({
+          id: `pv-src-${src.id}`,
+          label: `Écouter sur ${src.name}`,
+          hint: "navigateur",
+          run: () => attempt(`Ouverture de ${src.name}…`, async () => openUrl(src.url(p))),
+        })),
+        { id: "pv-back", label: "Retour aux résultats", hint: "Échap", run: back },
+      ];
+    }
     case "wall":
       return state.vinyls.map((x) => ({
         id: `wall-${x.id}`,
@@ -440,6 +489,7 @@ watch(
 const placeholder = computed(() => {
   if (mode.value === "discogs") return "Modifie la recherche puis ⏎ pour relancer Discogs…";
   if (mode.value === "condition") return "État du disque…";
+  if (mode.value === "preview") return preview.value ? `${preview.value.artist} — ${preview.value.title} · pas encore dans ta collection` : "";
   if (mode.value === "wall") return "Filtrer par artiste, titre, label, année, genre…";
   if (mode.value === "confirm") return "Confirmer ?";
   if (mode.value === "spotifyAlbums") return "Filtrer les albums Spotify…";
@@ -459,12 +509,16 @@ const panelTitle = computed(
       field: FIELDS[field.value],
       stats: "Statistiques",
       wall: "Collection",
+      preview: "Discogs / Aperçu",
       shortcut: "Réglages / Raccourci",
     })[mode.value],
 );
 
 function back() {
-  if (mode.value !== "commands") setMode("commands");
+  if (mode.value === "preview") {
+    setMode("discogs");
+    query.value = discogsQuery.value;
+  } else if (mode.value !== "commands") setMode("commands");
   else if (query.value) query.value = "";
   else if (currentId.value !== null) currentId.value = null;
   else hideOverlay();

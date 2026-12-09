@@ -39,6 +39,12 @@ pub async fn add_vinyl(state: State<'_, AppState>, input: NewVinyl) -> Result<Vi
     insert_release(&state, &client, input).await
 }
 
+/// Fiche d'un pressage Discogs, pour la consulter sans l'ajouter.
+#[tauri::command]
+pub async fn discogs_release(state: State<'_, AppState>, id: i64) -> Result<crate::models::DiscogsRelease, String> {
+    discogs_client(&state)?.release(id).await
+}
+
 async fn insert_release(state: &AppState, client: &DiscogsClient, input: NewVinyl) -> Result<Vinyl, String> {
     let rel = client.release(input.discogs_id).await?;
 

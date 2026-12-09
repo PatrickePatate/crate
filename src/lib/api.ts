@@ -35,6 +35,17 @@ export interface DiscogsSearchResult {
 
 export type SortKey = "artist" | "year" | "added_at";
 
+export interface DiscogsRelease {
+  id: number;
+  artist: string;
+  title: string;
+  year: number | null;
+  label: string | null;
+  genres: string[];
+  cover_image: string | null;
+  tracklist: Track[];
+}
+
 export interface VinylFilters {
   search?: string;
   artist?: string | null;
@@ -112,6 +123,7 @@ export const api = {
   spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
   spotifyNowPlaying: () => invoke<NowPlaying | null>("spotify_now_playing"),
   discogsSearch: (query: string) => invoke<DiscogsSearchResult[]>("discogs_search", { query }),
+  discogsRelease: (id: number) => invoke<DiscogsRelease>("discogs_release", { id }),
   discogsSearchBarcode: (barcode: string) => invoke<DiscogsSearchResult[]>("discogs_search_barcode", { barcode }),
   /** Renvoie le nombre de disques importés ; progression via l'évènement "import-progress". */
   importDiscogsCollection: () => invoke<number>("import_discogs_collection"),

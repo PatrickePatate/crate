@@ -107,6 +107,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::discogs_search,
             commands::discogs_search_barcode,
+            commands::discogs_release,
             commands::import_discogs_collection,
             commands::add_vinyl,
             commands::list_vinyls,

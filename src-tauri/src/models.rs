@@ -92,7 +92,7 @@ pub struct DiscogsSearchResult {
     pub format: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct DiscogsRelease {
     pub id: i64,
     pub artist: String,
