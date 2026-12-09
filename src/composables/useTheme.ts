@@ -2,7 +2,7 @@ import { ref, watch, watchEffect } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 
 export type Theme = "jazz" | "telemetry" | "shadcn";
-export const THEMES: Record<Theme, string> = { jazz: "Jazz (coffee table)", telemetry: "Télémétrie (cts-live)", shadcn: "shadcn/ui (zinc)" };
+export const THEMES: Record<Theme, string> = { jazz: "Jazz (coffee table)", telemetry: "Télémétrie", shadcn: "shadcn/ui (zinc)" };
 
 const isTheme = (t: unknown): t is Theme => typeof t === "string" && t in THEMES;
 

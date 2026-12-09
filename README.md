@@ -37,7 +37,7 @@ npm run tauri build    # build release packagé
 
 Crate vit dans la barre système (icône en haut de l'écran) : pas de fenêtre au
 démarrage. Le raccourci global (**Super+Alt+V** par défaut) ou l'icône → « Ouvrir Crate »
-affiche l'overlay plein écran (DA reprise de cts-live) : bac à disques à gauche,
+affiche l'overlay plein écran : bac à disques à gauche,
 palette de commandes au centre, inspecteur du disque à droite. Aucune fenêtre
 classique : tout se fait depuis la palette (recherche Discogs, état, notes, réglages).
 Échap revient en arrière puis ferme ; un clic à côté ferme aussi.
