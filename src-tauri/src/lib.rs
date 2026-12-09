@@ -81,7 +81,8 @@ pub fn run() {
                 ],
             )?;
             TrayIconBuilder::with_id("crate")
-                .icon(app.default_window_icon().cloned().ok_or("icône manquante")?)
+                // Pochette de vinyle claire, lisible sur la barre sombre de GNOME.
+                .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray/tray.png"))?)
                 .tooltip("Crate")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
