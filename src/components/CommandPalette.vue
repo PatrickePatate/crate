@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, type DiscogsSearchResult, type Settings, type SpotifyAlbum } from "../lib/api";
 import { useCollection } from "../composables/useCollection";
+import StatsView from "./StatsView.vue";
 import { useSelection } from "../composables/useSelection";
 import { THEMES, theme } from "../composables/useTheme";
 import { control, hideOverlay, stopPolling, nowPlaying, refreshNowPlaying, refreshStatus, startPolling, status as spotify } from "../composables/useSpotify";
@@ -11,24 +13,38 @@ import { control, hideOverlay, stopPolling, nowPlaying, refreshNowPlaying, refre
 interface Item {
   id: string;
   label: string;
+  /** Texte en plus du libellé pris en compte par la recherche (label, genres…). */
+  keywords?: string;
   hint?: string;
   vinylId?: number;
   danger?: boolean;
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "notes" | "shortcut";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
+type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
+const FIELDS: Record<Field, string> = {
+  artist: "Artiste",
+  title: "Titre",
+  year: "Année",
+  label: "Label",
+  purchase_date: "Date d'achat",
+  notes: "Notes",
+};
+const field = ref<Field>("notes");
+
 const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums"];
 
-const { state, load, add, update, remove } = useCollection();
+const { state, load, add, update, remove, setSort, setFilter } = useCollection();
 const { currentId, focusedId, current } = useSelection();
 
 const query = ref("");
 const active = ref(0);
 const mode = ref<Mode>("commands");
 const settings = ref<Settings | null>(null);
+const autostart = ref(false);
 const discogsResults = ref<DiscogsSearchResult[]>([]);
 const spotifyAlbums = ref<SpotifyAlbum[]>([]);
 const busy = ref<string | null>(null);
@@ -37,6 +53,7 @@ const text = ref("");
 const captured = ref("");
 const input = ref<HTMLInputElement | HTMLTextAreaElement | null>(null);
 const shortcutBox = ref<HTMLElement | null>(null);
+const root = ref<HTMLElement | null>(null);
 
 function setMode(m: Mode) {
   mode.value = m;
@@ -44,8 +61,8 @@ function setMode(m: Mode) {
   captured.value = "";
   error.value = null;
   active.value = 0;
-  text.value = m === "notes" ? (current.value?.notes ?? "") : "";
-  nextTick(() => (m === "shortcut" ? shortcutBox.value : input.value)?.focus());
+  text.value = m === "field" ? String(current.value?.[field.value] ?? "") : "";
+  nextTick(() => (m === "shortcut" ? shortcutBox.value : m === "stats" ? root.value : input.value)?.focus());
 }
 
 async function attempt(label: string, fn: () => Promise<void>) {
@@ -61,11 +78,34 @@ async function attempt(label: string, fn: () => Promise<void>) {
   }
 }
 
-function searchDiscogs(q: string) {
+const BARCODE = /^\d{8,14}$/;
+
+async function searchDiscogs(q: string) {
   setMode("discogs");
   discogsResults.value = [];
-  attempt(`Recherche « ${q} » sur Discogs…`, async () => {
-    discogsResults.value = await api.discogsSearch(q);
+  const barcode = BARCODE.test(q.replace(/\s/g, ""));
+  await attempt(barcode ? `Code-barres ${q} sur Discogs…` : `Recherche « ${q} » sur Discogs…`, async () => {
+    discogsResults.value = barcode ? await api.discogsSearchBarcode(q) : await api.discogsSearch(q);
+  });
+  // Un code-barres qui ne correspond qu'à un pressage : ajout direct.
+  if (barcode && discogsResults.value.length === 1) addFromDiscogs(discogsResults.value[0]);
+}
+
+const importProgress = ref<string | null>(null);
+
+function importCollection() {
+  attempt("Import de ta collection Discogs…", async () => {
+    const unlisten = await listen<{ done: number; total: number; current: string }>("import-progress", (e) => {
+      importProgress.value = `${e.payload.done}/${e.payload.total} · ${e.payload.current}`;
+      if (e.payload.done % 5 === 0) load();
+    });
+    try {
+      const n = await api.importDiscogsCollection();
+      importProgress.value = n ? `${n} disque${n > 1 ? "s" : ""} importé${n > 1 ? "s" : ""}.` : "Rien de nouveau : ta collection est à jour.";
+      await load();
+    } finally {
+      unlisten();
+    }
   });
 }
 
@@ -75,6 +115,34 @@ function addFromDiscogs(r: DiscogsSearchResult) {
     currentId.value = v.id;
     setMode("commands");
   });
+}
+
+function editField(f: Field) {
+  field.value = f;
+  setMode("field");
+}
+
+function saveField() {
+  const value = text.value.trim();
+  const f = field.value;
+  if (f === "year") {
+    const y = Number(value);
+    if (!/^\d{4}$/.test(value) || y < 1900 || y > new Date().getFullYear() + 1) {
+      error.value = "Année invalide (ex. 1959).";
+      return;
+    }
+    return edit("Enregistrement…", { year: y });
+  }
+  if (f === "purchase_date" && value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    error.value = "Date attendue au format AAAA-MM-JJ.";
+    return;
+  }
+  if ((f === "artist" || f === "title") && !value) {
+    error.value = `${FIELDS[f]} ne peut pas être vide.`;
+    return;
+  }
+  // Chaîne vide = effacer le champ (géré côté Rust).
+  edit("Enregistrement…", { [f]: value });
 }
 
 function edit(label: string, patch: Parameters<typeof update>[1]) {
@@ -113,6 +181,32 @@ function connectSpotify() {
     startPolling();
   });
 }
+
+const SORTS = { added_at: "date d'ajout", artist: "artiste", year: "année" } as const;
+
+const sortAndFilters = computed<Item[]>(() => {
+  const f = state.filters;
+  const decades = [...new Set(state.all.map((v) => v.year && Math.floor(v.year / 10) * 10).filter((d): d is number => !!d))].sort();
+  const genres = [...new Set(state.all.flatMap((v) => v.genres))].sort();
+  const out: Item[] = (Object.keys(SORTS) as (keyof typeof SORTS)[])
+    .filter((k) => k !== (f.sort ?? "added_at"))
+    .map((k) => ({ id: `sort-${k}`, label: `Trier le bac par ${SORTS[k]}`, run: () => setSort(k) }));
+  if (f.decade != null || f.genre != null) {
+    out.unshift({
+      id: "filter-clear",
+      label: "Retirer les filtres",
+      hint: [f.decade && `années ${String(f.decade).slice(2)}`, f.genre].filter(Boolean).join(" · "),
+      run: () => setFilter({ decade: null, genre: null }),
+    });
+  }
+  for (const d of decades) {
+    if (d !== f.decade) out.push({ id: `dec-${d}`, label: `Filtrer : années ${d}`, keywords: `decennie ${String(d).slice(2)}s`, run: () => setFilter({ decade: d }) });
+  }
+  for (const g of genres) {
+    if (g !== f.genre) out.push({ id: `genre-${g}`, label: `Filtrer : ${g}`, keywords: "genre", run: () => setFilter({ genre: g }) });
+  }
+  return out;
+});
 
 const items = computed<Item[]>(() => {
   const v = current.value;
@@ -201,8 +295,24 @@ const items = computed<Item[]>(() => {
   ];
   const contextual: Item[] = v
     ? [
+        {
+          id: "youtube",
+          label: "Écouter sur YouTube",
+          hint: "navigateur",
+          run: () =>
+            attempt("Ouverture de YouTube…", async () => {
+              const q = encodeURIComponent(`${v.artist} ${v.title} full album`);
+              await openUrl(`https://www.youtube.com/results?search_query=${q}`);
+              hideOverlay();
+            }),
+        },
         { id: "condition", label: `État du disque`, hint: v.condition ?? "non renseigné", run: () => setMode("condition") },
-        { id: "notes", label: "Modifier les notes", run: () => setMode("notes") },
+        ...(Object.keys(FIELDS) as Field[]).map((f) => ({
+          id: `edit-${f}`,
+          label: `Modifier : ${FIELDS[f].toLowerCase()}`,
+          hint: v[f] ? String(v[f]) : "vide",
+          run: () => editField(f),
+        })),
         { id: "delete", label: "Retirer de la collection", danger: true, run: () => setMode("confirm") },
       ]
     : [];
@@ -214,6 +324,7 @@ const items = computed<Item[]>(() => {
       id: `vinyl-${x.id}`,
       label: `${x.artist} — ${x.title}`,
       hint: x.year ? String(x.year) : undefined,
+      keywords: [x.label, x.year, ...x.genres].filter(Boolean).join(" "),
       vinylId: x.id,
       run: () => {
         currentId.value = x.id;
@@ -232,6 +343,24 @@ const items = computed<Item[]>(() => {
       hint: THEMES[theme.value],
       run: () => (theme.value = theme.value === "jazz" ? "telemetry" : "jazz"),
     },
+    { id: "stats", label: "Statistiques de la collection", hint: `${state.all.length} disques`, run: () => setMode("stats") },
+    ...sortAndFilters.value,
+    {
+      id: "import",
+      label: "Importer ma collection Discogs",
+      hint: settings.value?.discogs_token_set ? "1 disque / s" : "token requis",
+      run: importCollection,
+    },
+    {
+      id: "autostart",
+      label: autostart.value ? "Réglages : ne plus lancer Crate à l'ouverture de session" : "Réglages : lancer Crate à l'ouverture de session",
+      hint: autostart.value ? "activé" : "désactivé",
+      run: () =>
+        attempt("…", async () => {
+          await api.setAutostart(!autostart.value);
+          autostart.value = await api.getAutostart();
+        }),
+    },
     ...spotifySettings,
     { id: "shortcut", label: "Réglages : raccourci clavier", hint: s?.shortcut ?? undefined, run: () => setMode("shortcut") },
   ];
@@ -239,10 +368,20 @@ const items = computed<Item[]>(() => {
 
 const filtered = computed(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = items.value.filter((c) => words.every((w) => c.label.toLowerCase().includes(w))).slice(0, 60);
+  const list = items.value
+    .filter((c) => {
+      const hay = `${c.label} ${c.keywords ?? ""}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    })
+    .slice(0, 80);
   const q = query.value.trim();
   if (mode.value === "commands" && q) {
-    list.push({ id: "discogs-search", label: `Chercher « ${q} » sur Discogs`, hint: "⏎", run: () => searchDiscogs(q) });
+    // Douchette USB : elle tape le code puis ⏎, donc le code-barres passe en premier.
+    if (BARCODE.test(q.replace(/\s/g, ""))) {
+      list.unshift({ id: "discogs-barcode", label: `Code-barres ${q} : chercher sur Discogs`, hint: "⏎", run: () => searchDiscogs(q) });
+    } else {
+      list.push({ id: "discogs-search", label: `Chercher « ${q} » sur Discogs`, hint: "⏎", run: () => searchDiscogs(q) });
+    }
   }
   return list;
 });
@@ -272,7 +411,8 @@ const panelTitle = computed(
       spotifyAlbums: "Spotify / Albums",
       spotifyId: "Réglages / Spotify",
       token: "Réglages / Discogs",
-      notes: "Notes",
+      field: FIELDS[field.value],
+      stats: "Statistiques",
       shortcut: "Réglages / Raccourci",
     })[mode.value],
 );
@@ -286,6 +426,7 @@ function back() {
 
 function onKey(e: KeyboardEvent) {
   if (mode.value === "shortcut") return;
+  if (mode.value === "stats" && e.key !== "Escape") return;
   if (e.key === "Escape") {
     e.preventDefault();
     back();
@@ -293,8 +434,12 @@ function onKey(e: KeyboardEvent) {
     if (e.key === "Enter") saveToken();
   } else if (mode.value === "spotifyId") {
     if (e.key === "Enter") saveSpotifyId();
-  } else if (mode.value === "notes") {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) edit("Enregistrement…", { notes: text.value.trim() });
+  } else if (mode.value === "field") {
+    // Les notes sont multilignes : Ctrl+⏎ ; les autres champs : ⏎.
+    if (e.key === "Enter" && (field.value !== "notes" || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      saveField();
+    }
   } else if (e.key === "ArrowDown") {
     e.preventDefault();
     active.value = Math.min(active.value + 1, filtered.value.length - 1);
@@ -351,6 +496,7 @@ function saveShortcut() {
 
 async function refreshSettings() {
   settings.value = await api.getSettings().catch(() => null);
+  autostart.value = await api.getAutostart().catch(() => false);
 }
 
 function reset() {
@@ -373,7 +519,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="panel palette" role="dialog" aria-label="Palette de commandes Crate" @keydown="onKey">
+  <section ref="root" tabindex="-1" class="panel palette" role="dialog" aria-label="Palette de commandes Crate" @keydown="onKey">
     <header class="panel-head">
       <span class="panel-title">{{ panelTitle }}</span>
       <span class="meta">{{ busy ? "…" : mode === "commands" ? `${filtered.length} entrées` : "Échap ← retour" }}</span>
@@ -441,9 +587,25 @@ onMounted(() => {
       </p>
     </template>
 
-    <template v-else-if="mode === 'notes'">
-      <textarea ref="input" v-model="text" rows="5" aria-label="Notes sur le disque" placeholder="Pressage, souvenir, défauts…" />
-      <p class="help">Ctrl+⏎ pour enregistrer · Échap pour annuler</p>
+    <template v-else-if="mode === 'stats'">
+      <StatsView />
+      <p class="help">Échap pour revenir.</p>
+    </template>
+
+    <template v-else-if="mode === 'field'">
+      <textarea v-if="field === 'notes'" ref="input" v-model="text" rows="5" aria-label="Notes sur le disque" placeholder="Pressage, souvenir, défauts…" />
+      <div v-else class="prompt">
+        <span class="caret">›</span>
+        <input
+          ref="input"
+          v-model="text"
+          :type="field === 'purchase_date' ? 'date' : field === 'year' ? 'number' : 'text'"
+          :aria-label="FIELDS[field]"
+          :placeholder="FIELDS[field]"
+          spellcheck="false"
+        />
+      </div>
+      <p class="help">{{ field === "notes" ? "Ctrl+⏎" : "⏎" }} pour enregistrer · Échap pour annuler<span v-if="field !== 'artist' && field !== 'title' && field !== 'year'"> · vide = effacer</span></p>
     </template>
 
     <template v-else>
@@ -462,11 +624,15 @@ onMounted(() => {
     </template>
 
     <p v-if="busy" class="help busy">{{ busy }}</p>
+    <p v-if="importProgress" class="help">{{ importProgress }}</p>
     <p v-if="error" class="help error" role="alert">{{ error }}</p>
   </section>
 </template>
 
 <style scoped>
+.palette:focus {
+  outline: none;
+}
 .palette {
   display: flex;
   flex-direction: column;

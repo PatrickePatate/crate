@@ -63,6 +63,28 @@ l'album Spotify » si la correspondance est mauvaise. Pause / suivante / précé
 sont dans la palette ; le panneau « En écoute » suit la lecture. Spotify doit être
 ouvert sur au moins un appareil.
 
+## Dans la palette
+
+- **Ajouter** : tape un artiste/album puis « Chercher sur Discogs ». Un code-barres
+  (8 à 14 chiffres, tapé ou scanné avec une douchette USB) cherche le pressage
+  exact et l'ajoute directement s'il est unique.
+- **Importer ma collection Discogs** : ajoute les disques de ta collection Discogs
+  absents de Crate (1 disque/s, limite de l'API).
+- **Disque ouvert (⏎)** : écouter sur Spotify (album ou piste, recalée par titre sur
+  l'édition Spotify) ou YouTube, modifier artiste/titre/année/label/date
+  d'achat/notes/état, retirer de la collection.
+- **Bac** : trier par date d'ajout/artiste/année, filtrer par décennie ou genre ; la
+  recherche porte aussi sur le label, l'année et les genres.
+- **Statistiques**, **thème** (Jazz / Télémétrie), **lancement à l'ouverture de
+  session**, réglages Discogs, Spotify et raccourci.
+
+## Paquets
+
+- Linux : Crate crée au besoin `~/.local/share/applications/com.lucien.crate.desktop`,
+  nécessaire au portail de raccourcis GNOME/KDE sous Wayland.
+- macOS : `macOSPrivateApi` est activé pour la transparence de l'overlay (incompatible
+  avec une publication sur le Mac App Store).
+
 ## Tests
 
 ```sh

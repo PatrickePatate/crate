@@ -6,7 +6,7 @@ use tauri::State;
 
 use crate::models::*;
 use crate::{config, covers, db, discogs::DiscogsClient, shortcut, spotify};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub struct AppState {
     pub db: Mutex<Connection>,
@@ -37,6 +37,10 @@ pub async fn discogs_search(
 #[tauri::command]
 pub async fn add_vinyl(state: State<'_, AppState>, input: NewVinyl) -> Result<Vinyl, String> {
     let client = discogs_client(&state)?;
+    insert_release(&state, &client, input).await
+}
+
+async fn insert_release(state: &AppState, client: &DiscogsClient, input: NewVinyl) -> Result<Vinyl, String> {
     let rel = client.release(input.discogs_id).await?;
 
     // Pochette téléchargée en cache local (un échec ne bloque pas l'ajout).
@@ -66,6 +70,65 @@ pub async fn add_vinyl(state: State<'_, AppState>, input: NewVinyl) -> Result<Vi
     };
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     db::insert(&conn, &record)
+}
+
+#[tauri::command]
+pub async fn discogs_search_barcode(
+    state: State<'_, AppState>,
+    barcode: String,
+) -> Result<Vec<DiscogsSearchResult>, String> {
+    let code: String = barcode.chars().filter(|c| c.is_ascii_digit()).collect();
+    if !(8..=14).contains(&code.len()) {
+        return Err("Code-barres invalide (8 à 14 chiffres attendus).".into());
+    }
+    discogs_client(&state)?.search_barcode(&code).await
+}
+
+#[derive(Clone, serde::Serialize)]
+struct ImportProgress {
+    done: usize,
+    total: usize,
+    current: String,
+}
+
+/// Importe les disques de la collection Discogs absents de Crate. Discogs limite à
+/// 60 requêtes/min : une release par seconde, progression envoyée à l'overlay.
+#[tauri::command]
+pub async fn import_discogs_collection(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    let client = discogs_client(&state)?;
+    let user = client.username().await?;
+    let mut ids = vec![];
+    let mut page = 1;
+    loop {
+        let (mut chunk, pages) = client.collection_page(&user, page).await?;
+        ids.append(&mut chunk);
+        if page >= pages {
+            break;
+        }
+        page += 1;
+    }
+    let known: std::collections::HashSet<i64> = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        db::list(&conn, &VinylFilters::default())?.into_iter().map(|v| v.discogs_id).collect()
+    };
+    ids.retain(|id| !known.contains(id));
+    ids.dedup();
+    let total = ids.len();
+    let mut imported = 0;
+    for (i, id) in ids.into_iter().enumerate() {
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        let input = NewVinyl { discogs_id: id, purchase_date: None, condition: None, notes: None };
+        let current = match insert_release(&state, &client, input).await {
+            Ok(v) => {
+                imported += 1;
+                format!("{} — {}", v.artist, v.title)
+            }
+            // Un disque en échec n'arrête pas l'import des autres.
+            Err(e) => format!("release {id} ignorée : {e}"),
+        };
+        let _ = app.emit("import-progress", ImportProgress { done: i + 1, total, current });
+    }
+    Ok(imported)
 }
 
 #[tauri::command]
@@ -332,6 +395,20 @@ pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32
             album_id
         }
     };
+    // Recale la piste sur l'ordre de l'édition Spotify (titres comparés).
+    let track = match track {
+        Some(i) => {
+            let title = v.tracklist.get(i as usize).map(|t| t.title.clone()).unwrap_or_default();
+            let names = spotify_call(&state, reqwest::Method::GET, &format!("/albums/{album_id}/tracks?limit=50"), None)
+                .await
+                .ok()
+                .flatten()
+                .map(|v| spotify::map_track_names(&v))
+                .unwrap_or_default();
+            Some(spotify::track_position(&names, &title, i))
+        }
+        None => None,
+    };
     let body = spotify::play_body(&album_id, track);
     match spotify_call(&state, reqwest::Method::PUT, "/me/player/play", Some(body.clone())).await {
         Err(spotify::ApiError::NoActiveDevice) => {
@@ -371,4 +448,19 @@ pub async fn spotify_now_playing(state: State<'_, AppState>) -> Result<Option<sp
         Err(spotify::ApiError::NoActiveDevice) => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+// ───────────── Lancement à l'ouverture de session ─────────────
+
+#[tauri::command]
+pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
 }

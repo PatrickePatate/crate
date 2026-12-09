@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import CommandPalette from "./CommandPalette.vue";
 import CrateStack from "./CrateStack.vue";
 import Inspector from "./Inspector.vue";
@@ -7,8 +7,14 @@ import NowPlaying from "./NowPlaying.vue";
 import { hideOverlay } from "../composables/useSpotify";
 import { useCollection } from "../composables/useCollection";
 import { theme } from "../composables/useTheme";
+import { useSelection } from "../composables/useSelection";
+import { coverSrc } from "../lib/cover";
 
-const { count } = useCollection();
+const { state } = useCollection();
+const count = computed(() => state.all.length);
+const { shown } = useSelection();
+// La pochette sélectionnée, très floutée, teinte l'ambiance de l'overlay.
+const tint = computed(() => coverSrc(shown.value?.cover_path ?? null));
 const now = ref(new Date());
 let timer: number | undefined;
 onMounted(() => (timer = window.setInterval(() => (now.value = new Date()), 1000)));
@@ -17,6 +23,7 @@ onUnmounted(() => window.clearInterval(timer));
 
 <template>
   <div class="overlay dot-grid" @mousedown.self="hideOverlay()">
+    <div class="tint layer" :style="{ backgroundImage: tint ? `url(&quot;${tint}&quot;)` : 'none', opacity: tint ? undefined : 0 }" />
     <div class="scanlines layer" />
     <div class="vignette layer" />
 
@@ -82,6 +89,14 @@ onUnmounted(() => window.clearInterval(timer));
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+.tint {
+  background-size: cover;
+  background-position: center;
+  filter: blur(90px) saturate(1.5);
+  transform: scale(1.3);
+  opacity: 0.22;
+  transition: opacity 0.6s, background-image 0.6s;
 }
 .vignette {
   background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.75));

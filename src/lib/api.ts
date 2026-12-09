@@ -100,6 +100,8 @@ export const api = {
   setDiscogsToken: (token: string) => invoke<void>("set_discogs_token", { token }),
   setShortcut: (accel: string) => invoke<void>("set_shortcut", { accel }),
   hideOverlay: () => invoke<void>("hide_overlay"),
+  getAutostart: () => invoke<boolean>("get_autostart"),
+  setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   spotifyStatus: () => invoke<SpotifyStatus>("spotify_status"),
   setSpotifyClientId: (clientId: string) => invoke<void>("set_spotify_client_id", { clientId }),
   spotifyConnect: () => invoke<void>("spotify_connect"),
@@ -110,6 +112,9 @@ export const api = {
   spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
   spotifyNowPlaying: () => invoke<NowPlaying | null>("spotify_now_playing"),
   discogsSearch: (query: string) => invoke<DiscogsSearchResult[]>("discogs_search", { query }),
+  discogsSearchBarcode: (barcode: string) => invoke<DiscogsSearchResult[]>("discogs_search_barcode", { barcode }),
+  /** Renvoie le nombre de disques importés ; progression via l'évènement "import-progress". */
+  importDiscogsCollection: () => invoke<number>("import_discogs_collection"),
   addVinyl: (input: NewVinyl) => invoke<Vinyl>("add_vinyl", { input }),
   listVinyls: (filters: VinylFilters = {}) => invoke<Vinyl[]>("list_vinyls", { filters }),
   getVinyl: (id: number) => invoke<Vinyl | null>("get_vinyl", { id }),

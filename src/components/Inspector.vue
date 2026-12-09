@@ -3,7 +3,7 @@ import { coverSrc } from "../lib/cover";
 import { useSelection } from "../composables/useSelection";
 import { theme } from "../composables/useTheme";
 
-const { shown } = useSelection();
+const { shown, currentId } = useSelection();
 </script>
 
 <template>
@@ -12,7 +12,8 @@ const { shown } = useSelection();
       <span class="panel-title">{{ theme === "jazz" ? "Sur la platine" : `Disque / ${shown.discogs_id}` }}</span>
       <span class="meta">{{ shown.condition ?? "État ?" }}</span>
     </header>
-    <div class="cover">
+    <!-- Disque ouvert (⏎) : le vinyle sort de sa pochette et tourne. -->
+    <div class="cover" :class="{ out: currentId === shown.id }">
       <img v-if="shown.cover_path" :src="coverSrc(shown.cover_path) ?? undefined" alt="" />
       <div class="disc" />
     </div>
@@ -73,6 +74,10 @@ const { shown } = useSelection();
   background: radial-gradient(circle, var(--accent) 0 9%, #111 9.5% 11%, transparent 11.5%),
     repeating-radial-gradient(circle, #0b0b0c 0 2px, #1f1f23 2px 3px);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px rgb(0 0 0 / 0.6);
+  transition: left 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cover.out .disc {
+  left: 30%;
   animation: spin 3.6s linear infinite;
 }
 .title {

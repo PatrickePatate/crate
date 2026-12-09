@@ -312,6 +312,25 @@ pub fn pick_device(v: &Value) -> Option<String> {
         .and_then(|d| d["id"].as_str().map(String::from))
 }
 
+pub fn map_track_names(v: &Value) -> Vec<String> {
+    v["items"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+/// Position Spotify d'une piste Discogs : par titre (les éditions diffèrent souvent :
+/// bonus, faces réordonnées), sinon même position que sur le vinyle.
+pub fn track_position(spotify_names: &[String], title: &str, fallback: u32) -> u32 {
+    let wanted = norm(title);
+    spotify_names
+        .iter()
+        .position(|n| norm(n) == wanted)
+        .or_else(|| spotify_names.iter().position(|n| !wanted.is_empty() && norm(n).starts_with(&wanted)))
+        .map(|i| i as u32)
+        .unwrap_or(fallback)
+}
+
 pub fn play_body(album_id: &str, track: Option<u32>) -> Value {
     let mut body = json!({ "context_uri": format!("spotify:album:{album_id}") });
     if let Some(position) = track {
@@ -382,6 +401,19 @@ mod tests {
         let p = map_now_playing(&np).unwrap();
         assert_eq!((p.track.as_str(), p.album_id.as_deref(), p.duration_ms), ("One More Time", Some("a1"), 320000));
         assert!(map_now_playing(&json!({"item": null})).is_none());
+    }
+
+    #[test]
+    fn track_position_by_title_then_fallback() {
+        let names: Vec<String> = ["Intro (Bonus)", "So What", "Freddie Freeloader - 2009 Remaster", "Blue in Green"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(track_position(&names, "So What", 0), 1);
+        assert_eq!(track_position(&names, "Freddie Freeloader", 1), 2);
+        assert_eq!(track_position(&names, "Piste inconnue", 3), 3);
+        let v = json!({"items": [{"name": "A"}, {"name": "B"}]});
+        assert_eq!(map_track_names(&v), vec!["A".to_string(), "B".to_string()]);
     }
 
     #[test]

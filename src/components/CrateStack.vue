@@ -21,7 +21,10 @@ const records = computed(() =>
   <section class="panel">
     <header class="panel-head">
       <span class="panel-title">Bac</span>
-      <span class="meta">{{ state.vinyls.length ? `${index + 1} / ${state.vinyls.length}` : "Vide" }}</span>
+      <span class="meta">
+        <template v-if="state.filters.decade || state.filters.genre">{{ [state.filters.decade && `${state.filters.decade}s`, state.filters.genre].filter(Boolean).join(" · ") }} — </template>
+        {{ state.vinyls.length ? `${index + 1} / ${state.vinyls.length}` : "Vide" }}
+      </span>
     </header>
     <div v-if="!state.vinyls.length" class="empty">
       Bac vide. Tape un artiste ou un album dans la palette pour chercher sur Discogs.

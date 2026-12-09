@@ -55,6 +55,31 @@ impl DiscogsClient {
         Ok(map_search_results(&v))
     }
 
+    /// Recherche par code-barres (EAN/UPC tapé par une douchette ou à la main).
+    pub async fn search_barcode(&self, barcode: &str) -> Result<Vec<DiscogsSearchResult>, String> {
+        let v = self
+            .get("/database/search", &[("barcode", barcode.to_string()), ("type", "release".to_string())])
+            .await?;
+        Ok(map_search_results(&v))
+    }
+
+    /// Nom d'utilisateur Discogs du propriétaire du token.
+    pub async fn username(&self) -> Result<String, String> {
+        let v = self.get("/oauth/identity", &[]).await?;
+        v["username"].as_str().map(String::from).ok_or_else(|| "Discogs : identité introuvable".into())
+    }
+
+    /// Une page de la collection (dossier « All ») : ids de releases et nombre total de pages.
+    pub async fn collection_page(&self, username: &str, page: u32) -> Result<(Vec<i64>, u32), String> {
+        let v = self
+            .get(
+                &format!("/users/{username}/collection/folders/0/releases"),
+                &[("page", page.to_string()), ("per_page", "100".to_string())],
+            )
+            .await?;
+        Ok(map_collection_page(&v))
+    }
+
     pub async fn release(&self, id: i64) -> Result<DiscogsRelease, String> {
         let v = self.get(&format!("/releases/{id}"), &[]).await?;
         map_release(&v)
@@ -109,6 +134,15 @@ pub fn map_search_results(v: &serde_json::Value) -> Vec<DiscogsSearchResult> {
             })
         })
         .collect()
+}
+
+pub fn map_collection_page(v: &serde_json::Value) -> (Vec<i64>, u32) {
+    let ids = v["releases"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|r| r["id"].as_i64().or_else(|| r["basic_information"]["id"].as_i64())).collect())
+        .unwrap_or_default();
+    let pages = v["pagination"]["pages"].as_u64().unwrap_or(1).max(1) as u32;
+    (ids, pages)
 }
 
 pub fn map_release(v: &serde_json::Value) -> Result<DiscogsRelease, String> {
@@ -227,6 +261,16 @@ mod tests {
             {"position": "B1", "title": "Blue in Green"}
         ]
     }"#;
+
+    #[test]
+    fn collection_page_mapping() {
+        let v = serde_json::json!({
+            "pagination": {"page": 1, "pages": 3},
+            "releases": [{"id": 1}, {"basic_information": {"id": 2}}, {"nope": true}]
+        });
+        assert_eq!(map_collection_page(&v), (vec![1, 2], 3));
+        assert_eq!(map_collection_page(&serde_json::json!({})), (vec![], 1));
+    }
 
     #[test]
     fn search_mapping() {

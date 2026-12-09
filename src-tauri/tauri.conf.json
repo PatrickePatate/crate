@@ -33,7 +33,8 @@
           "$APPDATA/**"
         ]
       }
-    }
+    },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,

@@ -3,6 +3,8 @@ import { api, type NewVinyl, type SortKey, type Vinyl, type VinylUpdate, type Vi
 
 const state = reactive({
   vinyls: [] as Vinyl[],
+  /** Collection complète, sans filtre : facettes (décennies, genres) et statistiques. */
+  all: [] as Vinyl[],
   filters: { sort: "added_at" } as VinylFilters,
   loading: false,
   error: null as string | null,
@@ -15,7 +17,11 @@ export function useCollection() {
     state.loading = true;
     state.error = null;
     try {
-      state.vinyls = await api.listVinyls(state.filters);
+      const filtered = state.filters.decade != null || state.filters.genre != null;
+      [state.vinyls, state.all] = await Promise.all([
+        api.listVinyls(state.filters),
+        filtered ? api.listVinyls({ sort: state.filters.sort }) : Promise.resolve(null),
+      ]).then(([v, all]) => [v, all ?? v]);
     } catch (e) {
       state.error = String(e);
     } finally {
@@ -30,6 +36,11 @@ export function useCollection() {
 
   async function setSort(sort: SortKey) {
     state.filters.sort = sort;
+    await load();
+  }
+
+  async function setFilter(patch: Pick<VinylFilters, "decade" | "genre">) {
+    Object.assign(state.filters, patch);
     await load();
   }
 
@@ -50,5 +61,5 @@ export function useCollection() {
     await load();
   }
 
-  return { state, count, load, setSearch, setSort, add, update, remove };
+  return { state, count, load, setSearch, setSort, setFilter, add, update, remove };
 }

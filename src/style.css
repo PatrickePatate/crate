@@ -307,3 +307,11 @@ textarea {
   text-transform: none;
   letter-spacing: 0.04em;
 }
+
+:root[data-theme="jazz"] .tint {
+  opacity: 0.4;
+}
+:root[data-theme="telemetry"] .tint {
+  opacity: 0.12;
+  filter: blur(90px) grayscale(0.4);
+}

@@ -18,6 +18,7 @@ use tauri_plugin_global_shortcut::ShortcutState;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -91,6 +92,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::discogs_search,
+            commands::discogs_search_barcode,
+            commands::import_discogs_collection,
             commands::add_vinyl,
             commands::list_vinyls,
             commands::get_vinyl,
@@ -101,6 +104,8 @@ pub fn run() {
             commands::set_discogs_token,
             commands::set_shortcut,
             commands::hide_overlay,
+            commands::get_autostart,
+            commands::set_autostart,
             commands::spotify_status,
             commands::set_spotify_client_id,
             commands::spotify_connect,
