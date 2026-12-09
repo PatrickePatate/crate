@@ -106,6 +106,11 @@ docker run -d --name crate -p 8787:8787 -v crate-data:/data \
 docker logs crate   # le jeton n'y est pas : garde celui que tu as généré
 ```
 
+Avec Traefik (réseau Docker externe, HTTPS par Traefik) : depuis `server/`,
+`cp .env.example .env`, remplis `CRATE_HOST` et `CRATE_TOKEN` (et le nom du réseau,
+de l'entrypoint et du certresolver s'ils diffèrent chez toi), puis
+`docker compose up -d --build`. La collection vit dans le volume `crate-data`.
+
 Sans Docker : `cargo run --release --manifest-path server/Cargo.toml` avec les variables
 `CRATE_TOKEN` (obligatoire, 16 caractères min.), `CRATE_DATA` (`./data`) et
 `CRATE_ADDR` (`0.0.0.0:8787`).

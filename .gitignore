@@ -29,3 +29,4 @@ config.local.json
 # Serveur
 server/target
 server/data
+server/.env

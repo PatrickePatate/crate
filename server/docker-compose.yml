@@ -1,0 +1,32 @@
+# Crate derrière Traefik. Depuis server/ :
+#   cp .env.example .env   # puis remplis-le
+#   docker compose up -d --build
+services:
+  crate:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: crate-server
+    restart: unless-stopped
+    environment:
+      CRATE_TOKEN: ${CRATE_TOKEN:?CRATE_TOKEN manquant dans .env}
+    volumes:
+      - crate-data:/data
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+      - traefik.http.routers.crate.rule=Host(`${CRATE_HOST:?CRATE_HOST manquant dans .env}`)
+      - traefik.http.routers.crate.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.crate.tls=true
+      - traefik.http.routers.crate.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.crate.loadbalancer.server.port=8787
+
+volumes:
+  crate-data:
+
+networks:
+  traefik:
+    name: ${TRAEFIK_NETWORK:-traefik}
+    external: true
