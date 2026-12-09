@@ -8,13 +8,14 @@ Tauri 2 (Rust) + Vue 3 (TypeScript) + Vite, SQLite en local, API Discogs et Spot
 | Mur de pochettes | Thème Télémétrie |
 | --- | --- |
 | ![Collection en mur de pochettes](docs/screens/desktop-collection.jpg) | ![Thème Télémétrie](docs/screens/desktop-telemetry.jpg) |
+| ![Thème shadcn/ui](docs/screens/desktop-shadcn.jpg) | ![Mur de pochettes, thème shadcn/ui](docs/screens/desktop-shadcn-collection.jpg) |
 
 Le serveur (`web/`) partage la collection de chaque compte avec n'importe quel navigateur :
 
 | Collection | Fiche | Téléphone |
 | --- | --- | --- |
 | ![Collection web](docs/screens/web-collection.jpg) | ![Fiche d'un disque](docs/screens/web-detail.jpg) | ![Sur téléphone](docs/screens/web-mobile.jpg) |
-| ![Installer le client de bureau](docs/screens/web-install.jpg) | ![Thème Télémétrie sur le web](docs/screens/web-telemetry.jpg) | |
+| ![Installer le client de bureau](docs/screens/web-install.jpg) | ![Thème Télémétrie sur le web](docs/screens/web-telemetry.jpg) | ![Thème shadcn/ui sur le web](docs/screens/web-shadcn.jpg) |
 
 ## Installation
 
