@@ -1,6 +1,7 @@
 # Crate behind Traefik. From web/:
 #   cp deploy.env.example .env   # then fill it in
 #   docker compose up -d --build
+#   after editing .env: docker compose up -d --force-recreate
 #   docker compose exec crate crate invite   # first account
 name: crate
 
