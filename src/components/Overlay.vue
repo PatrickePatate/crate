@@ -65,6 +65,8 @@ onMounted(async () => {
     void el.offsetWidth;
     el.classList.add("opening");
     el.style.visibility = "";
+    // Un élément invisible ne prend pas le focus : la palette l'a demandé trop tôt.
+    el.querySelector<HTMLElement>(".palette input, .palette textarea")?.focus();
   });
 });
 onUnmounted(() => {
