@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, type DiscogsSearchResult, type Settings, type SpotifyAlbum } from "../lib/api";
 import { useCollection } from "../composables/useCollection";
 import StatsView from "./StatsView.vue";
+import { coverSrc } from "../lib/cover";
 import { useSelection } from "../composables/useSelection";
 import { THEMES, theme } from "../composables/useTheme";
 import { control, hideOverlay, stopPolling, nowPlaying, refreshNowPlaying, refreshStatus, startPolling, status as spotify } from "../composables/useSpotify";
@@ -21,10 +22,12 @@ interface Item {
   danger?: boolean;
   /** Miniature affichée à la place du carré (pochette Discogs). */
   thumb?: string | null;
+  /** Groupe affiché en intertitre discret (Écoute, Collection, Réglages…). */
+  group?: string;
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -38,7 +41,9 @@ const FIELDS: Record<Field, string> = {
 };
 const field = ref<Field>("notes");
 
-const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums"];
+const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall"];
+const WALL_COLS = 4;
+const grp = (group: string, list: Item[]): Item[] => list.map((it) => ({ ...it, group }));
 
 const { state, load, add, update, remove, setSort, setFilter } = useCollection();
 const { currentId, focusedId, current } = useSelection();
@@ -228,6 +233,19 @@ const items = computed<Item[]>(() => {
         thumb: r.thumb || r.cover_image,
         run: () => addFromDiscogs(r),
       }));
+    case "wall":
+      return state.vinyls.map((x) => ({
+        id: `wall-${x.id}`,
+        label: x.title,
+        hint: x.artist,
+        keywords: [x.artist, x.label, x.year, ...x.genres].filter(Boolean).join(" "),
+        thumb: coverSrc(x.cover_path),
+        vinylId: x.id,
+        run: () => {
+          currentId.value = x.id;
+          setMode("commands");
+        },
+      }));
     case "condition":
       return CONDITIONS.map((c) => ({
         id: `cond-${c}`,
@@ -325,53 +343,62 @@ const items = computed<Item[]>(() => {
         { id: "delete", label: "Retirer de la collection", danger: true, run: () => setMode("confirm") },
       ]
     : [];
+  const sources = contextual.filter((c) => c.id.startsWith("src-"));
+  const record = contextual.filter((c) => !c.id.startsWith("src-"));
   return [
-    ...listening,
-    ...contextual,
-    ...transport,
-    ...state.vinyls.map((x) => ({
-      id: `vinyl-${x.id}`,
-      label: `${x.artist} — ${x.title}`,
-      hint: x.year ? String(x.year) : undefined,
-      keywords: [x.label, x.year, ...x.genres].filter(Boolean).join(" "),
-      vinylId: x.id,
-      run: () => {
-        currentId.value = x.id;
-        query.value = "";
+    ...grp("Écoute", [...listening, ...sources]),
+    ...grp("Disque", record),
+    ...grp("Lecture", transport),
+    ...grp("Collection", [
+      { id: "wall", label: "Parcourir la collection", hint: `${state.vinyls.length} pochettes`, run: () => setMode("wall") },
+      ...state.vinyls.map((x) => ({
+        id: `vinyl-${x.id}`,
+        label: `${x.artist} — ${x.title}`,
+        hint: x.year ? String(x.year) : undefined,
+        keywords: [x.label, x.year, ...x.genres].filter(Boolean).join(" "),
+        vinylId: x.id,
+        run: () => {
+          currentId.value = x.id;
+          query.value = "";
+        },
+      })),
+      { id: "stats", label: "Statistiques de la collection", hint: `${state.all.length} disques`, run: () => setMode("stats") },
+    ]),
+    ...grp("Bac", sortAndFilters.value),
+    ...grp("Discogs", [
+      {
+        id: "import",
+        label: "Importer ma collection Discogs",
+        hint: settings.value?.discogs_token_set ? "1 disque / s" : "token requis",
+        run: importCollection,
       },
-    })),
-    {
-      id: "token",
-      label: "Réglages : token Discogs",
-      hint: s?.discogs_token_set ? "configuré" : "à configurer",
-      run: () => setMode("token"),
-    },
-    {
-      id: "theme",
-      label: `Thème : passer en ${THEMES[theme.value === "jazz" ? "telemetry" : "jazz"]}`,
-      hint: THEMES[theme.value],
-      run: () => (theme.value = theme.value === "jazz" ? "telemetry" : "jazz"),
-    },
-    { id: "stats", label: "Statistiques de la collection", hint: `${state.all.length} disques`, run: () => setMode("stats") },
-    ...sortAndFilters.value,
-    {
-      id: "import",
-      label: "Importer ma collection Discogs",
-      hint: settings.value?.discogs_token_set ? "1 disque / s" : "token requis",
-      run: importCollection,
-    },
-    {
-      id: "autostart",
-      label: autostart.value ? "Réglages : ne plus lancer Crate à l'ouverture de session" : "Réglages : lancer Crate à l'ouverture de session",
-      hint: autostart.value ? "activé" : "désactivé",
-      run: () =>
-        attempt("…", async () => {
-          await api.setAutostart(!autostart.value);
-          autostart.value = await api.getAutostart();
-        }),
-    },
-    ...spotifySettings,
-    { id: "shortcut", label: "Réglages : raccourci clavier", hint: s?.shortcut ?? undefined, run: () => setMode("shortcut") },
+    ]),
+    ...grp("Réglages", [
+      {
+        id: "token",
+        label: "Réglages : token Discogs",
+        hint: s?.discogs_token_set ? "configuré" : "à configurer",
+        run: () => setMode("token"),
+      },
+      {
+        id: "theme",
+        label: `Thème : passer en ${THEMES[theme.value === "jazz" ? "telemetry" : "jazz"]}`,
+        hint: THEMES[theme.value],
+        run: () => (theme.value = theme.value === "jazz" ? "telemetry" : "jazz"),
+      },
+      {
+        id: "autostart",
+        label: autostart.value ? "Réglages : ne plus lancer Crate à l'ouverture de session" : "Réglages : lancer Crate à l'ouverture de session",
+        hint: autostart.value ? "activé" : "désactivé",
+        run: () =>
+          attempt("…", async () => {
+            await api.setAutostart(!autostart.value);
+            autostart.value = await api.getAutostart();
+          }),
+      },
+      ...spotifySettings,
+      { id: "shortcut", label: "Réglages : raccourci clavier", hint: s?.shortcut ?? undefined, run: () => setMode("shortcut") },
+    ]),
   ];
 });
 
@@ -388,9 +415,9 @@ const filtered = computed(() => {
   if (mode.value === "commands" && q) {
     // Douchette USB : elle tape le code puis ⏎, donc le code-barres passe en premier.
     if (BARCODE.test(q.replace(/\s/g, ""))) {
-      list.unshift({ id: "discogs-barcode", label: `Code-barres ${q} : chercher sur Discogs`, hint: "⏎", run: () => searchDiscogs(q) });
+      list.unshift({ id: "discogs-barcode", label: `Code-barres ${q} : chercher sur Discogs`, hint: "⏎", group: "Discogs", run: () => searchDiscogs(q) });
     } else {
-      list.push({ id: "discogs-search", label: `Chercher « ${q} » sur Discogs`, hint: "⏎", run: () => searchDiscogs(q) });
+      list.push({ id: "discogs-search", label: `Chercher « ${q} » sur Discogs`, hint: "⏎", group: "Discogs", run: () => searchDiscogs(q) });
     }
   }
   if (mode.value === "discogs" && q && q !== discogsQuery.value) {
@@ -413,6 +440,7 @@ watch(
 const placeholder = computed(() => {
   if (mode.value === "discogs") return "Modifie la recherche puis ⏎ pour relancer Discogs…";
   if (mode.value === "condition") return "État du disque…";
+  if (mode.value === "wall") return "Filtrer par artiste, titre, label, année, genre…";
   if (mode.value === "confirm") return "Confirmer ?";
   if (mode.value === "spotifyAlbums") return "Filtrer les albums Spotify…";
   return current.value ? `${current.value.artist} — ${current.value.title} · action ou autre disque…` : "Disque, commande ou recherche Discogs…";
@@ -430,6 +458,7 @@ const panelTitle = computed(
       token: "Réglages / Discogs",
       field: FIELDS[field.value],
       stats: "Statistiques",
+      wall: "Collection",
       shortcut: "Réglages / Raccourci",
     })[mode.value],
 );
@@ -457,12 +486,11 @@ function onKey(e: KeyboardEvent) {
       e.preventDefault();
       saveField();
     }
-  } else if (e.key === "ArrowDown") {
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp" || (mode.value === "wall" && (e.key === "ArrowRight" || e.key === "ArrowLeft"))) {
+    // Grille : ←→ d'une pochette, ↑↓ d'une rangée. Liste : ↑↓ d'une ligne.
     e.preventDefault();
-    active.value = Math.min(active.value + 1, filtered.value.length - 1);
-  } else if (e.key === "ArrowUp") {
-    e.preventDefault();
-    active.value = Math.max(active.value - 1, 0);
+    const step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[e.key]! * (mode.value === "wall" && e.key.match(/Up|Down/) ? WALL_COLS : 1);
+    active.value = Math.max(0, Math.min(active.value + step, filtered.value.length - 1));
   } else if (e.key === "Enter") {
     e.preventDefault();
     filtered.value[active.value]?.run();
@@ -557,23 +585,43 @@ onMounted(() => {
         />
       </div>
       <div class="hatch thin" />
-      <ul id="palette-list" role="listbox">
+      <ul v-if="mode === 'wall'" id="palette-list" role="listbox" class="wall">
         <li
           v-for="(c, i) in filtered"
           :id="`cmd-${c.id}`"
           :key="c.id"
           role="option"
           :aria-selected="i === active"
-          :class="{ active: i === active, danger: c.danger }"
+          :aria-label="`${c.hint} — ${c.label}`"
+          :class="{ active: i === active }"
           @mousemove="active = i"
           @click="c.run()"
         >
+          <img v-if="c.thumb" :src="c.thumb" alt="" loading="lazy" />
+          <span v-else class="blank" />
+          <span class="cap">{{ c.label }}</span>
+          <span class="cap sub">{{ c.hint }}</span>
+        </li>
+        <li v-if="!filtered.length" class="empty">Aucun disque</li>
+      </ul>
+      <ul v-else id="palette-list" role="listbox">
+        <template v-for="(c, i) in filtered" :key="c.id">
+          <li v-if="c.group && c.group !== filtered[i - 1]?.group" class="group" role="presentation">{{ c.group }}</li>
+          <li
+            :id="`cmd-${c.id}`"
+            role="option"
+            :aria-selected="i === active"
+            :class="{ active: i === active, danger: c.danger }"
+            @mousemove="active = i"
+            @click="c.run()"
+          >
           <img v-if="c.thumb" class="thumb" :src="c.thumb" alt="" loading="lazy" referrerpolicy="no-referrer" />
           <span v-else-if="mode === 'discogs'" class="thumb" />
           <span v-else class="sq">■</span>
           <span class="lbl">{{ c.label }}</span>
           <span v-if="c.hint" class="hint">{{ c.hint }}</span>
-        </li>
+          </li>
+        </template>
         <li v-if="!filtered.length && !busy" class="empty">Aucun résultat</li>
       </ul>
     </template>
@@ -745,6 +793,52 @@ li.active .sq {
 }
 li.danger .lbl {
   color: var(--accent);
+}
+li.group {
+  padding: 10px 8px 3px;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+  cursor: default;
+}
+li.group:first-child {
+  padding-top: 2px;
+}
+.wall {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 4px 2px;
+}
+.wall li {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px;
+}
+.wall img,
+.wall .blank {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 3px;
+  background: var(--faint);
+  margin-bottom: 4px;
+}
+.wall li.active {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.wall .cap {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wall .sub {
+  color: var(--faint);
+  font-size: 11px;
 }
 .empty {
   color: var(--faint);
