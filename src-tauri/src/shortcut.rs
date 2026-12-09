@@ -20,10 +20,8 @@ pub fn toggle_overlay(app: &AppHandle) {
         let _ = w.emit("overlay-hidden", ());
     } else {
         // Overlay : couvre tout l'écran courant (fenêtre transparente, sans bordure).
-        if cfg!(target_os = "linux") {
-            // Mappée directement en plein écran : pas d'agrandissement visible après l'affichage.
-            let _ = w.set_fullscreen(true);
-        } else if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+        // Pas de set_fullscreen : sous GNOME, une fenêtre plein écran perd sa transparence.
+        if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
             let _ = w.set_position(*m.position());
             let _ = w.set_size(*m.size());
         }
