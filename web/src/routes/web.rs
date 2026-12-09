@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    api_tokens, collection, covers, discogs_barcodes, discogs_releases, invitations, registrations, sessions, settings,
+    api_tokens, collection, covers, discogs_barcodes, discogs_releases, discogs_searches, invitations, registrations, sessions, settings,
 };
 
 pub fn routes(route: &mut Router) {
@@ -21,6 +21,9 @@ pub fn routes(route: &mut Router) {
         route.get("/settings", settings::show);
         route.post("/api-token", api_tokens::store);
         route.post("/invitations", invitations::store);
+        route.patch("/vinyls/{id}", collection::update);
+        route.delete("/vinyls/{id}", collection::destroy);
+        route.get("/discogs/search", discogs_searches::show);
         route.get("/discogs/barcode/{code}", discogs_barcodes::show);
         route.get("/discogs/releases/{id}", discogs_releases::show);
         route.post("/discogs/releases/{id}", discogs_releases::store);

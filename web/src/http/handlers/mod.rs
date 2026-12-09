@@ -3,6 +3,7 @@ pub mod collection;
 pub mod covers;
 pub mod discogs_barcodes;
 pub mod discogs_releases;
+pub mod discogs_searches;
 pub mod invitations;
 pub mod registrations;
 pub mod sessions;

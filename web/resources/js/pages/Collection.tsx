@@ -155,29 +155,90 @@ function Tracks({ tracks }: { tracks: Track[] }) {
     );
 }
 
+const CONDITIONS = ['M', 'NM', 'VG+', 'VG', 'G+', 'G', 'F', 'P'];
+
 function Detail({ vinyl: v, onClose }: { vinyl: Vinyl; onClose: () => void }) {
+    const [editing, setEditing] = useState(false);
+    const [form, setForm] = useState({
+        condition: v.condition ?? '',
+        purchase_date: v.purchase_date ?? '',
+        notes: v.notes ?? '',
+    });
+    const ref = useRef<HTMLDialogElement>(null);
+    const close = () => ref.current?.close();
+
+    function save(e: React.FormEvent) {
+        e.preventDefault();
+        router.patch(`/vinyls/${v.id}`, form, { preserveScroll: true, onSuccess: close });
+    }
+
+    function remove() {
+        if (!confirm(`Retirer « ${v.title} » de ta collection ?`)) return;
+        router.delete(`/vinyls/${v.id}`, { preserveScroll: true, onSuccess: close });
+    }
+
+    useEffect(() => ref.current?.showModal(), []);
+
     return (
-        <Modal onClose={onClose}>
+        <dialog ref={ref} onClose={onClose}>
             {v.cover_path && <img src={v.cover_path} alt="" />}
             <div className="body">
                 <span style={{ color: 'var(--muted)' }}>{v.artist}</span>
                 <h2>{v.title}</h2>
-                <Facts
-                    rows={[
-                        ['Label', v.label],
-                        ['Année', v.year],
-                        ['Genre', v.genres.join(', ')],
-                        ['État', v.condition],
-                        ['Acheté', v.purchase_date],
-                        ['Notes', v.notes],
-                    ]}
-                />
-                <Tracks tracks={v.tracklist} />
-                <form method="dialog">
-                    <button style={{ width: '100%' }}>Fermer</button>
-                </form>
+                {editing ? (
+                    <form onSubmit={save} style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+                        <label>
+                            État
+                            <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
+                                <option value="">—</option>
+                                {CONDITIONS.map((c) => (
+                                    <option key={c}>{c}</option>
+                                ))}
+                            </select>
+                        </label>
+                        <label>
+                            Acheté le
+                            <input type="date" value={form.purchase_date} onChange={(e) => setForm({ ...form, purchase_date: e.target.value })} />
+                        </label>
+                        <label>
+                            Notes
+                            <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+                        </label>
+                        <div className="row">
+                            <button style={{ flex: 1 }}>Enregistrer</button>
+                            <button type="button" className="ghost" style={{ flex: 1 }} onClick={() => setEditing(false)}>
+                                Annuler
+                            </button>
+                        </div>
+                    </form>
+                ) : (
+                    <>
+                        <Facts
+                            rows={[
+                                ['Label', v.label],
+                                ['Année', v.year],
+                                ['Genre', v.genres.join(', ')],
+                                ['État', v.condition],
+                                ['Acheté', v.purchase_date],
+                                ['Notes', v.notes],
+                            ]}
+                        />
+                        <Tracks tracks={v.tracklist} />
+                        <div className="row">
+                            <button className="ghost" style={{ flex: 1 }} onClick={() => setEditing(true)}>
+                                Modifier
+                            </button>
+                            <button className="ghost" style={{ flex: 1 }} onClick={remove}>
+                                Retirer
+                            </button>
+                        </div>
+                        <form method="dialog" className="row">
+                            <button style={{ flex: 1 }}>Fermer</button>
+                        </form>
+                    </>
+                )}
             </div>
-        </Modal>
+        </dialog>
     );
 }
 
@@ -238,13 +299,17 @@ function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
         const digits = raw.replace(/\s/g, '');
         setCode(digits);
         setResults([]);
-        if (!/^\d{8,14}$/.test(digits)) return setNote('Un code-barres fait 8 à 14 chiffres.');
-        setNote(`Recherche de ${digits} sur Discogs…`);
+        const isBarcode = /^\d{8,14}$/.test(digits);
+        if (!isBarcode && raw.trim().length < 2) return setNote('Tape un code-barres ou un artiste et un titre.');
+        setNote(`Recherche de « ${raw.trim()} » sur Discogs…`);
         try {
-            const found = await getJson<SearchResult[]>(`/discogs/barcode/${digits}`);
-            if (found.length === 1) return preview(found[0].id);
+            const found = await getJson<SearchResult[]>(
+                isBarcode ? `/discogs/barcode/${digits}` : `/discogs/search?q=${encodeURIComponent(raw.trim())}`,
+            );
+            if (!isBarcode) setCode(raw);
+            if (isBarcode && found.length === 1) return preview(found[0].id);
             setResults(found);
-            setNote(found.length ? '' : `Aucun pressage trouvé pour ${digits}.`);
+            setNote(found.length ? '' : 'Aucun pressage trouvé.');
         } catch (e) {
             setNote((e as Error).message);
         }
@@ -319,8 +384,8 @@ function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
                 <h2>Ajouter un disque</h2>
                 <p className="note">
                     {camera
-                        ? 'Vise le code-barres au dos de la pochette, ou tape ses chiffres.'
-                        : 'Ce navigateur ne sait pas lire les codes-barres : tape les chiffres sous le code.'}
+                        ? 'Vise le code-barres au dos de la pochette, ou tape ses chiffres (ou artiste et titre).'
+                        : 'Tape les chiffres du code-barres, ou artiste et titre.'}
                 </p>
                 <form
                     className="row"
@@ -332,10 +397,9 @@ function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: () => void }) {
                     <input
                         value={code}
                         onChange={(e) => setCode(e.target.value)}
-                        inputMode="numeric"
                         autoComplete="off"
-                        placeholder="0602547288219"
-                        aria-label="Code-barres"
+                        placeholder="0602547288219 ou Miles Davis Kind of Blue"
+                        aria-label="Code-barres ou recherche"
                     />
                     <button>Chercher</button>
                 </form>

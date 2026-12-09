@@ -44,3 +44,19 @@ async fn members_can_invite_and_issue_a_token(app: Application) -> laravel::Resu
 
     Ok(())
 }
+
+#[laravel::test]
+async fn members_edit_and_remove_only_their_records(app: Application) -> laravel::Result<()> {
+    use app::models::Vinyl;
+    let owner = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let vinyl = create!(Vinyl::factory() { user: &owner }).await?;
+
+    app.delete(&format!("/vinyls/{}", vinyl.id)).acting_as(&other).await.assert_not_found();
+    app.patch(&format!("/vinyls/{}", vinyl.id)).acting_as(&owner).json(json!({ "condition": "NM" })).await.assert_redirect();
+    assert_eq!(Vinyl::find_or_fail(vinyl.id).await?.condition.as_deref(), Some("NM"));
+    app.delete(&format!("/vinyls/{}", vinyl.id)).acting_as(&owner).await.assert_redirect();
+    assert!(Vinyl::find(vinyl.id).await?.is_none());
+
+    Ok(())
+}
