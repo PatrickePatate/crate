@@ -2,9 +2,17 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(deserialize_with = "null_as_empty")]
     pub position: String,
+    #[serde(deserialize_with = "null_as_empty")]
     pub title: String,
+    #[serde(deserialize_with = "null_as_empty")]
     pub duration: String,
+}
+
+/// Le serveur change les chaînes vides d'une requête en null (pistes Discogs sans durée).
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

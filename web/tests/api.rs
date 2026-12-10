@@ -125,3 +125,15 @@ async fn the_desktop_creates_collections_and_files_records(app: Application) -> 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_desktop_adds_a_discogs_release_as_it_sends_it(app: Application) -> laravel::Result<()> {
+    user_with_token("dk-token-0123456789").await?;
+    // Exactement ce que le client de bureau envoie : pochette par URL, champs perso vides.
+    let body = json!({ "discogs_id": 31234567, "artist": "Eteus", "title": "not even noticed", "year": 2025, "label": "Fast At Work",
+        "genres": ["Electronic"], "cover_path": null, "tracklist": [{ "position": "A1", "title": "Eteus", "duration": "" }],
+        "purchase_date": null, "condition": null, "notes": null, "cover_url": null, "cover_base64": null });
+    app.post("/api/vinyls").token("dk-token-0123456789").json(body).await.assert_created();
+
+    Ok(())
+}
