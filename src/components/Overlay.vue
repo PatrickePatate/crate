@@ -79,7 +79,9 @@ onUnmounted(() => {
 
 <template>
   <div ref="root" class="overlay dot-grid" style="visibility: hidden" @mousedown.self="hideOverlay()">
-    <div class="tint layer" :style="{ backgroundImage: tint ? `url(&quot;${tint}&quot;)` : 'none', opacity: tint ? undefined : 0 }" />
+    <Transition name="tint">
+      <div v-if="tint" :key="tint" class="tint layer" :style="{ backgroundImage: `url(&quot;${tint}&quot;)` }" />
+    </Transition>
     <div class="scanlines layer" />
     <div class="vignette layer" />
 
@@ -153,7 +155,20 @@ onUnmounted(() => {
   filter: blur(90px) saturate(1.5);
   transform: scale(1.3);
   opacity: 0.22;
-  transition: opacity 0.6s, background-image 0.6s;
+}
+.tint-enter-active,
+.tint-leave-active {
+  transition: opacity 0.9s ease;
+}
+.tint-enter-from,
+.tint-leave-to {
+  opacity: 0 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tint-enter-active,
+  .tint-leave-active {
+    transition-duration: 0.01s;
+  }
 }
 .vignette {
   background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.75));
