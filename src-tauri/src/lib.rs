@@ -71,6 +71,7 @@ pub fn run() {
                 config_path,
                 covers_dir,
                 spotify_token: Mutex::new(None),
+                discogs_token: Mutex::new(None),
             });
             if let Err(e) = shortcut::register(app.handle(), &accel) {
                 eprintln!("{e}");
@@ -118,6 +119,7 @@ pub fn run() {
             commands::discogs_release,
             commands::get_server,
             commands::set_server,
+            commands::remote_connect,
             commands::disconnect_server,
             commands::push_local_to_server,
             commands::import_discogs_collection,

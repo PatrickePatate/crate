@@ -768,9 +768,11 @@ async function refreshSettings() {
 }
 
 function saveServer() {
-  if (!text.value.trim() || !serverToken.value.trim()) return;
-  attempt("Connexion au serveur Crate…", async () => {
-    await api.setServer(text.value, serverToken.value);
+  if (!text.value.trim()) return;
+  // Sans jeton : le navigateur s'ouvre et le serveur en délivre un après autorisation.
+  const manual = serverToken.value.trim();
+  attempt(manual ? "Connexion au serveur Crate…" : "Autorise Crate dans ton navigateur…", async () => {
+    await (manual ? api.setServer(text.value, manual) : api.remoteConnect(text.value));
     void syncThemeFromServer();
     serverToken.value = "";
     await refreshSettings();
@@ -916,7 +918,7 @@ onMounted(() => {
       </div>
       <div class="prompt">
         <span class="caret">›</span>
-        <input v-model="serverToken" type="password" autocomplete="off" placeholder="Jeton (Réglages de la page web) puis ⏎" aria-label="Jeton du serveur Crate" :disabled="!!busy" />
+        <input v-model="serverToken" type="password" autocomplete="off" placeholder="Jeton (facultatif : sans jeton, ⏎ ouvre le navigateur)" aria-label="Jeton du serveur Crate" :disabled="!!busy" />
       </div>
       <p class="help">
         Avec un serveur, ta collection vit sur lui et se partage entre tes Crate et n'importe quel navigateur (ouvre son adresse).

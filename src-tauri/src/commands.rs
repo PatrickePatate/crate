@@ -17,11 +17,28 @@ pub struct AppState {
     pub covers_dir: PathBuf,
     /// Access token Spotify en mémoire (le refresh token, lui, est dans la config).
     pub spotify_token: Mutex<Option<(String, std::time::Instant)>>,
+    /// Token Discogs partagé par le serveur, gardé le temps de la session (jamais écrit en local).
+    pub discogs_token: Mutex<Option<String>>,
 }
 
-fn discogs_client(state: &AppState) -> Result<DiscogsClient, String> {
+/// Token Discogs : le local d'abord, sinon celui du serveur (un seul token Discogs par compte).
+async fn discogs_token(state: &AppState) -> Result<Option<String>, String> {
     let cfg = config::load(&state.config_path)?;
-    let token = secrets::read(&Keyring, secrets::DISCOGS_TOKEN, &cfg.discogs_token)
+    if let Some(t) = secrets::read(&Keyring, secrets::DISCOGS_TOKEN, &cfg.discogs_token) {
+        return Ok(Some(t));
+    }
+    let Some(remote) = remote_of(state)? else { return Ok(None) };
+    if let Some(t) = state.discogs_token.lock().map_err(|e| e.to_string())?.clone() {
+        return Ok(Some(t));
+    }
+    let token = remote.discogs_token(&state.http).await?;
+    *state.discogs_token.lock().map_err(|e| e.to_string())? = token.clone();
+    Ok(token)
+}
+
+async fn discogs_client(state: &AppState) -> Result<DiscogsClient, String> {
+    let token = discogs_token(state)
+        .await?
         .ok_or("Token Discogs non configuré : ouvre la palette (icône Crate ou raccourci global) → « Réglages : token Discogs ».")?;
     DiscogsClient::new(&token)
 }
@@ -31,19 +48,19 @@ pub async fn discogs_search(
     state: State<'_, AppState>,
     query: String,
 ) -> Result<Vec<DiscogsSearchResult>, String> {
-    discogs_client(&state)?.search(&query).await
+    discogs_client(&state).await?.search(&query).await
 }
 
 #[tauri::command]
 pub async fn add_vinyl(state: State<'_, AppState>, input: NewVinyl) -> Result<Vinyl, String> {
-    let client = discogs_client(&state)?;
+    let client = discogs_client(&state).await?;
     insert_release(&state, &client, input).await
 }
 
 /// Fiche d'un pressage Discogs, pour la consulter sans l'ajouter.
 #[tauri::command]
 pub async fn discogs_release(state: State<'_, AppState>, id: i64) -> Result<crate::models::DiscogsRelease, String> {
-    discogs_client(&state)?.release(id).await
+    discogs_client(&state).await?.release(id).await
 }
 
 async fn insert_release(state: &AppState, client: &DiscogsClient, input: NewVinyl) -> Result<Vinyl, String> {
@@ -91,7 +108,7 @@ pub async fn discogs_search_barcode(
     if !(8..=14).contains(&code.len()) {
         return Err("Code-barres invalide (8 à 14 chiffres attendus).".into());
     }
-    discogs_client(&state)?.search_barcode(&code).await
+    discogs_client(&state).await?.search_barcode(&code).await
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -105,7 +122,7 @@ struct ImportProgress {
 /// 60 requêtes/min : une release par seconde, progression envoyée à l'overlay.
 #[tauri::command]
 pub async fn import_discogs_collection(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
-    let client = discogs_client(&state)?;
+    let client = discogs_client(&state).await?;
     let user = client.username().await?;
     let mut ids = vec![];
     let mut page = 1;
@@ -228,9 +245,8 @@ pub async fn get_settings(
     state: State<'_, AppState>,
     active: State<'_, shortcut::ActiveShortcut>,
 ) -> Result<Settings, String> {
-    let cfg = config::load(&state.config_path)?;
     Ok(Settings {
-        discogs_token_set: secrets::read(&Keyring, secrets::DISCOGS_TOKEN, &cfg.discogs_token).is_some(),
+        discogs_token_set: discogs_token(&state).await.ok().flatten().is_some(),
         shortcut: active.0.lock().map_err(|e| e.to_string())?.clone(),
         shortcut_managed_by_desktop: shortcut::is_wayland(),
     })
@@ -249,7 +265,12 @@ pub async fn set_discogs_token(state: State<'_, AppState>, token: String) -> Res
         .map_err(|e| format!("Token refusé par Discogs : {e}"))?;
     let mut cfg = config::load(&state.config_path)?;
     secrets::write(&Keyring, secrets::DISCOGS_TOKEN, Some(&token), &mut cfg.discogs_token);
-    config::save(&state.config_path, &cfg)
+    config::save(&state.config_path, &cfg)?;
+    if let Some(remote) = remote_of(&state)? {
+        remote.set_discogs_token(&state.http, Some(&token)).await?;
+        *state.discogs_token.lock().map_err(|e| e.to_string())? = Some(token);
+    }
+    Ok(())
 }
 
 /// Change le raccourci global ; en cas d'échec, l'ancien est remis en place.
@@ -319,10 +340,10 @@ pub async fn spotify_connect(app: AppHandle, state: State<'_, AppState>) -> Resu
         .await?
         .ok_or("Renseigne d'abord le Client ID Spotify (Réglages : Spotify).")?;
     let pkce = spotify::pkce()?;
-    let (listener, port) = spotify::listen()?;
+    let (listener, port) = spotify::listen(spotify::REDIRECT_PORT)?;
     let redirect_uri = spotify::redirect_uri(port);
     let expected = pkce.state.clone();
-    let waiter = tauri::async_runtime::spawn_blocking(move || spotify::wait_for_code(listener, &expected));
+    let waiter = tauri::async_runtime::spawn_blocking(move || spotify::wait_for_callback(listener, &expected, "code", "Crate est connect\u{e9} \u{e0} Spotify. Tu peux fermer cet onglet."));
     app.opener()
         .open_url(spotify::authorize_url(&client_id, &pkce, &redirect_uri), None::<&str>)
         .map_err(|e| e.to_string())?;
@@ -555,7 +576,44 @@ pub async fn set_server(state: State<'_, AppState>, url: String, token: String) 
     let mut cfg = config::load(&state.config_path)?;
     cfg.server_url = Some(url);
     secrets::write(&Keyring, secrets::SERVER_TOKEN, Some(&token), &mut cfg.server_token);
-    config::save(&state.config_path, &cfg)
+    config::save(&state.config_path, &cfg)?;
+    // Le premier client qui se connecte avec un token Discogs local le partage aux autres.
+    *state.discogs_token.lock().map_err(|e| e.to_string())? = None;
+    let local = secrets::read(&Keyring, secrets::DISCOGS_TOKEN, &cfg.discogs_token);
+    // Partage au mieux : la connexion est déjà enregistrée, un échec ici ne doit pas la faire échouer.
+    if let (Some(local), Ok(None)) = (local, r.discogs_token(&state.http).await) {
+        let _ = r.set_discogs_token(&state.http, Some(&local)).await;
+    }
+    Ok(())
+}
+
+/// Connexion par le navigateur : le serveur renvoie un jeton sur un port local libre
+/// après autorisation, puis on l'enregistre comme `set_server`.
+#[tauri::command]
+pub async fn remote_connect(app: AppHandle, state: State<'_, AppState>, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = remote::normalize_url(&url)?;
+    let device = ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "Crate desktop".into());
+    let nonce = spotify::pkce()?.state;
+    let (listener, port) = spotify::listen(0)?;
+    let mut auth = url::Url::parse(&format!("{url}/connect/desktop")).map_err(|e| e.to_string())?;
+    auth.query_pairs_mut()
+        .append_pair("redirect_uri", &format!("http://127.0.0.1:{port}/callback"))
+        .append_pair("state", &nonce)
+        .append_pair("name", &device);
+    let expected = nonce.clone();
+    let waiter = tauri::async_runtime::spawn_blocking(move || {
+        spotify::wait_for_callback(listener, &expected, "token", "Crate est connect\u{e9}. Tu peux fermer cet onglet.")
+    });
+    app.opener().open_url(auth.as_str(), None::<&str>).map_err(|e| e.to_string())?;
+    let token = waiter.await.map_err(|e| e.to_string())??;
+    set_server(state, url, token).await
 }
 
 /// Revient à la collection locale (celle du serveur n'est pas touchée).
@@ -564,6 +622,7 @@ pub fn disconnect_server(state: State<'_, AppState>) -> Result<(), String> {
     let mut cfg = config::load(&state.config_path)?;
     cfg.server_url = None;
     secrets::write(&Keyring, secrets::SERVER_TOKEN, None, &mut cfg.server_token);
+    *state.discogs_token.lock().map_err(|e| e.to_string())? = None;
     config::save(&state.config_path, &cfg)
 }
 

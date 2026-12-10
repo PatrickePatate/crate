@@ -1,12 +1,17 @@
 use app::http::guards::ApiTokens;
-use app::models::{User, Vinyl};
-use laravel::model::{create, update};
+use app::models::{ApiToken, User, Vinyl};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 
 async fn user_with_token(token: &str) -> laravel::Result<User> {
-    let mut user = User::factory().create().await?;
-    update!(user { api_token: ApiTokens::hash(token) }).await?;
+    let user = User::factory().create().await?;
+    add_token(&user, token).await?;
     Ok(user)
+}
+
+async fn add_token(user: &User, token: &str) -> laravel::Result<()> {
+    create!(ApiToken { user_id: user.id, token: ApiTokens::hash(token) }).await?;
+    Ok(())
 }
 
 #[laravel::test]
@@ -134,6 +139,107 @@ async fn the_desktop_adds_a_discogs_release_as_it_sends_it(app: Application) -> 
         "genres": ["Electronic"], "cover_path": null, "tracklist": [{ "position": "A1", "title": "Eteus", "duration": "" }],
         "purchase_date": null, "condition": null, "notes": null, "cover_url": null, "cover_base64": null });
     app.post("/api/vinyls").token("dk-token-0123456789").json(body).await.assert_created();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn one_account_can_hold_several_tokens_and_revoke_them_one_by_one(app: Application) -> laravel::Result<()> {
+    let user = user_with_token("first-token-0123456789").await?;
+    add_token(&user, "second-token-0123456789").await?;
+
+    app.get("/api/vinyls").token("first-token-0123456789").await.assert_ok();
+    app.get("/api/vinyls").token("second-token-0123456789").await.assert_ok();
+
+    let first = ApiToken::first_where(ApiToken::token.eq(ApiTokens::hash("first-token-0123456789"))).await?.unwrap();
+    app.delete(&format!("/api-token/{}", first.id)).acting_as(&user).await.assert_redirect();
+
+    app.get("/api/vinyls").header("accept", "application/json").token("first-token-0123456789").await.assert_unauthorized();
+    app.get("/api/vinyls").token("second-token-0123456789").await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_token_cannot_be_revoked_by_someone_else(app: Application) -> laravel::Result<()> {
+    let owner = user_with_token("owner-token-0123456789").await?;
+    let other = User::factory().create().await?;
+    let token = ApiToken::first_where(ApiToken::user_id.eq(owner.id)).await?.unwrap();
+
+    app.delete(&format!("/api-token/{}", token.id)).acting_as(&other).await.assert_not_found();
+    app.get("/api/vinyls").token("owner-token-0123456789").await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_desktop_connection_only_redirects_to_loopback(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let post = |uri: &str| serde_json::json!({ "redirect_uri": uri, "state": "s", "name": "Portable", "approve": true });
+
+    for bad in ["https://evil.test/cb", "http://evil.test:80/cb", "http://127.0.0.1/cb", "http://127.0.0.1@evil.test:80/cb", "http://127.0.0.1:1.evil.test:9/cb", "ftp://127.0.0.1:9/cb"] {
+        app.post("/connect/desktop").json(post(bad)).acting_as(&user).await.assert_status(422);
+    }
+    app.get("/connect/desktop?redirect_uri=https%3A%2F%2Fevil.test%2Fcb").acting_as(&user).await.assert_status(422);
+    assert_eq!(ApiToken::query().filter(ApiToken::user_id.eq(user.id)).count().await?, 0);
+
+    app.get("/connect/desktop?redirect_uri=http%3A%2F%2F127.0.0.1%3A4000%2Fcb&state=s").acting_as(&user).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn approving_a_desktop_connection_redirects_with_a_working_token(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let body = serde_json::json!({ "redirect_uri": "http://localhost:4000/cb", "state": "xyz", "name": "Portable", "approve": true });
+
+    let response = app.post("/connect/desktop").json(body).acting_as(&user).await;
+    response.assert_redirect_contains("http://localhost:4000/cb?token=").assert_redirect_contains("&state=xyz");
+    let location = response.header("location").unwrap().to_string();
+    let token = location.split("token=").nth(1).unwrap().split('&').next().unwrap();
+
+    app.get("/api/vinyls").token(token).await.assert_ok();
+    let saved = ApiToken::first_where(ApiToken::user_id.eq(user.id)).await?.unwrap();
+    assert_eq!(saved.name.as_deref(), Some("Portable"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn denying_a_desktop_connection_creates_no_token(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let body = serde_json::json!({ "redirect_uri": "http://127.0.0.1:4000/cb", "state": "xyz", "approve": false });
+
+    app.post("/connect/desktop").json(body).acting_as(&user).await.assert_redirect_to("http://127.0.0.1:4000/cb?error=access_denied&state=xyz");
+    assert_eq!(ApiToken::query().filter(ApiToken::user_id.eq(user.id)).count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_desktop_connection_needs_a_login(app: Application) -> laravel::Result<()> {
+    app.get("/connect/desktop?redirect_uri=http%3A%2F%2F127.0.0.1%3A4000%2Fcb").await.assert_redirect_to("/login");
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_discogs_token_is_shared_per_account_and_never_leaked(app: Application) -> laravel::Result<()> {
+    user_with_token("emma-token-0123456789").await?;
+    let emma = User::first_where(User::email.like("%")).await?.unwrap();
+    add_token(&emma, "emma-laptop-0123456789").await?;
+    user_with_token("noah-token-0123456789").await?;
+
+    app.get("/api/discogs-token").token("emma-token-0123456789").await.assert_ok().assert_json_path("token", json!(null));
+    app.put("/api/discogs-token").token("emma-token-0123456789").json(json!({ "token": " abc123 " })).await.assert_ok();
+    // another device of the same account sees it; another account does not
+    app.get("/api/discogs-token").token("emma-laptop-0123456789").await.assert_json_path("token", "abc123");
+    app.get("/api/discogs-token").token("noah-token-0123456789").await.assert_json_path("token", json!(null));
+    let stored = User::find(emma.id).await?.unwrap().discogs_token.unwrap();
+    assert!(!stored.contains("abc123"), "stored encrypted");
+    assert!(!app.get("/api/me").token("emma-token-0123456789").await.assert_ok().text().contains("abc123"));
+
+    app.put("/api/discogs-token").token("emma-token-0123456789").json(json!({ "token": null })).await.assert_ok();
+    app.get("/api/discogs-token").token("emma-laptop-0123456789").await.assert_json_path("token", json!(null));
 
     Ok(())
 }

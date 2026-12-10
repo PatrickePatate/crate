@@ -40,7 +40,8 @@ async fn members_can_invite_and_issue_a_token(app: Application) -> laravel::Resu
     assert_eq!(Invitation::query().filter(Invitation::user_id.eq(user.id)).count().await?, 1);
 
     app.post("/api-token").acting_as(&user).await.assert_redirect();
-    assert!(User::find_or_fail(user.id).await?.api_token.is_some());
+    app.post("/api-token").acting_as(&user).await.assert_redirect();
+    assert_eq!(app::models::ApiToken::query().filter(app::models::ApiToken::user_id.eq(user.id)).count().await?, 2);
 
     Ok(())
 }

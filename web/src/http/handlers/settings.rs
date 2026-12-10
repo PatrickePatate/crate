@@ -1,7 +1,7 @@
 use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 
-use crate::models::{Invitation, User};
+use crate::models::{ApiToken, Invitation, User};
 
 pub async fn show(Authenticated(mut user): Authenticated<User>) -> laravel::Result<Page> {
     let base = laravel::config().app.url.trim_end_matches('/').to_string();
@@ -15,7 +15,14 @@ pub async fn show(Authenticated(mut user): Authenticated<User>) -> laravel::Resu
         .collect();
     let handle = user.ensure_handle().await?;
     let privacy = serde_json::json!({ "visibility": user.visibility, "share_notes": user.share_notes, "share_purchase": user.share_purchase, "share_listening": user.share_listening });
-    let has_token = user.api_token.is_some();
+    let tokens: Vec<_> = ApiToken::query()
+        .filter(ApiToken::user_id.eq(user.id))
+        .order_by(ApiToken::id.desc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|t| serde_json::json!({ "id": t.id, "name": t.name, "created_at": t.created_at, "last_used_at": t.last_used_at }))
+        .collect();
 
-    Ok(inertia::render("Settings", props! { invitations, has_token, handle, privacy, server_url => base }))
+    Ok(inertia::render("Settings", props! { invitations, tokens, handle, privacy, server_url => base }))
 }

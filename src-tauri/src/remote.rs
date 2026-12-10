@@ -56,6 +56,16 @@ impl Remote {
         self.send::<Value>(http, Method::PUT, "/me", None, Some(serde_json::json!({ "theme": theme }))).await.map(|_| ())
     }
 
+    /// Token Discogs partagé par tous les clients du compte.
+    pub async fn discogs_token(&self, http: &Client) -> Result<Option<String>, String> {
+        let v: Option<Value> = self.send(http, Method::GET, "/discogs-token", None, None).await?;
+        Ok(v.and_then(|v| v["token"].as_str().map(String::from)))
+    }
+
+    pub async fn set_discogs_token(&self, http: &Client, token: Option<&str>) -> Result<(), String> {
+        self.send::<Value>(http, Method::PUT, "/discogs-token", None, Some(json!({ "token": token }))).await.map(|_| ())
+    }
+
     /// Les pochettes du serveur sont des chemins relatifs (`/covers/42.jpg`).
     fn absolute(&self, mut v: Vinyl) -> Vinyl {
         if let Some(p) = v.cover_path.as_deref().filter(|p| p.starts_with('/')) {

@@ -1,9 +1,11 @@
 pub mod api_tokens;
 pub mod collection;
 pub mod covers;
+pub mod desktop_connections;
 pub mod discogs_barcodes;
 pub mod discogs_releases;
 pub mod discogs_searches;
+pub mod discogs_tokens;
 pub mod friends;
 pub mod my_profile;
 pub mod installs;

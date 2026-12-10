@@ -7,7 +7,7 @@ import { CopyButton, IconKey, IconMail, IconPalette, IconUsers } from '../compon
 
 interface Props {
     invitations: { url: string; accepted: boolean }[];
-    has_token: boolean;
+    tokens: { id: number; name: string | null; created_at: string; last_used_at: string | null }[];
     server_url: string;
     handle: string;
     privacy: Privacy;
@@ -39,12 +39,13 @@ const THEMES = [
     { id: 'shadcn', name: 'shadcn/ui', bg: '#09090b', fg: '#fafafa', accent: '#fafafa', radius: 6 },
 ];
 
-export default function Settings({ invitations, has_token, server_url, handle, privacy }: Props) {
+export default function Settings({ invitations, tokens, server_url, handle, privacy }: Props) {
     const profile = useForm({ ...privacy, handle });
     const profileUrl = `${server_url}/u/${handle}`;
     const page = usePage();
     const { api_token } = page.flash;
     const theme = String(page.props.theme ?? 'jazz');
+    const device = useForm({ name: '' });
 
     return (
         <Layout title="Réglages">
@@ -143,16 +144,27 @@ export default function Settings({ invitations, has_token, server_url, handle, p
                                 <CopyButton text={api_token} />
                             </div>
                         </>
-                    ) : (
-                        <Form action="/api-token" method="post">
-                            {({ processing }) => (
-                                <button className={has_token ? 'secondary' : ''} disabled={processing}>
-                                    {has_token ? 'Régénérer mon jeton' : 'Créer mon jeton'}
-                                </button>
-                            )}
-                        </Form>
-                    )}
-                    {has_token && typeof api_token !== 'string' && <p className="help">L’ancien jeton cessera de fonctionner.</p>}
+                    ) : null}
+                    <form onSubmit={(e) => { e.preventDefault(); device.post('/api-token', { preserveScroll: true, onSuccess: () => device.reset() }); }}>
+                        <input value={device.data.name} onChange={(e) => device.setData('name', e.target.value)} placeholder="Nom de l'appareil (Portable, Bureau…)" maxLength={100} aria-label="Nom de l'appareil" />
+                        <button className={tokens.length ? 'secondary' : ''} disabled={device.processing}>
+                            {tokens.length ? 'Connecter un autre appareil' : 'Créer mon jeton'}
+                        </button>
+                    </form>
+                    {tokens.map((t) => (
+                        <div className="copyrow" key={t.id}>
+                            <span style={{ flex: 1 }}>
+                                {t.name ?? 'Desktop'} · créé le {new Date(t.created_at).toLocaleDateString('fr-FR')} ·{' '}
+                                {t.last_used_at ? `utilisé le ${new Date(t.last_used_at).toLocaleDateString('fr-FR')}` : 'jamais utilisé'}
+                            </span>
+                            <button
+                                className="secondary"
+                                onClick={() => confirm('Révoquer cet appareil ?') && router.delete(`/api-token/${t.id}`, { preserveScroll: true })}
+                            >
+                                Révoquer
+                            </button>
+                        </div>
+                    ))}
                 </section>
                 <section>
                     <div className="sec-head">

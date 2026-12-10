@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     collections, exports, imports, stats,
     friends, my_profile, public_profiles, vinyl_owners, wishes,
-    api_tokens, collection, installs, plays, covers, discogs_barcodes, discogs_releases, discogs_searches, invitations, profiles, registrations, sessions, settings,
+    api_tokens, desktop_connections, collection, installs, plays, covers, discogs_barcodes, discogs_releases, discogs_searches, invitations, profiles, registrations, sessions, settings,
 };
 
 pub fn routes(route: &mut Router) {
@@ -28,6 +28,9 @@ pub fn routes(route: &mut Router) {
         route.put("/profile", profiles::update);
         route.get("/install", installs::show);
         route.post("/api-token", api_tokens::store);
+        route.delete("/api-token/{id}", api_tokens::destroy);
+        route.get("/connect/desktop", desktop_connections::show);
+        route.post("/connect/desktop", desktop_connections::store);
         route.post("/invitations", invitations::store);
         route.patch("/vinyls/{id}", collection::update);
         route.delete("/vinyls/{id}", collection::destroy);

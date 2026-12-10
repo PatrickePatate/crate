@@ -60,8 +60,9 @@ pub fn authorize_url(client_id: &str, p: &Pkce, redirect_uri: &str) -> String {
     url.into()
 }
 
-/// Extrait le `code` de la première ligne HTTP du callback ("GET /callback?code=…&state=… HTTP/1.1").
-pub fn parse_callback(request_line: &str, expected_state: &str) -> Result<String, String> {
+/// Extrait le paramètre `key` (`code`, `token`…) de la première ligne HTTP du callback
+/// ("GET /callback?code=…&state=… HTTP/1.1").
+pub fn parse_callback(request_line: &str, expected_state: &str, key: &str) -> Result<String, String> {
     let target = request_line.split_whitespace().nth(1).ok_or("requête de callback invalide")?;
     let url = url::Url::parse(&format!("http://127.0.0.1{target}")).map_err(|e| e.to_string())?;
     if url.path() != "/callback" {
@@ -69,25 +70,26 @@ pub fn parse_callback(request_line: &str, expected_state: &str) -> Result<String
     }
     let get = |k: &str| url.query_pairs().find(|(key, _)| key == k).map(|(_, v)| v.into_owned());
     if let Some(err) = get("error") {
-        return Err(format!("Spotify a refusé la connexion : {err}"));
+        return Err(format!("Connexion refusée : {err}"));
     }
     if get("state").as_deref() != Some(expected_state) {
         return Err("state OAuth invalide (requête inattendue)".into());
     }
-    get("code").ok_or_else(|| "code OAuth absent".into())
+    get(key).ok_or_else(|| format!("{key} OAuth absent"))
 }
 
-/// Ouvre l'écoute du callback sur le port déclaré dans le dashboard Spotify.
-pub fn listen() -> Result<(TcpListener, u16), String> {
-    let listener = TcpListener::bind(("127.0.0.1", REDIRECT_PORT))
-        .map_err(|e| format!("Connexion Spotify : port {REDIRECT_PORT} déjà utilisé ({e}). Ferme l'appli qui l'occupe puis réessaie."))?;
+/// Ouvre l'écoute du callback sur `port` (0 = port libre au hasard).
+pub fn listen(port: u16) -> Result<(TcpListener, u16), String> {
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| format!("Connexion : port {port} déjà utilisé ({e}). Ferme l'appli qui l'occupe puis réessaie."))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     Ok((listener, port))
 }
 
-/// Attend la redirection du navigateur (bloquant, à lancer hors du thread async).
-pub fn wait_for_code(listener: TcpListener, state: &str) -> Result<String, String> {
+/// Attend la redirection du navigateur (bloquant, à lancer hors du thread async) et renvoie
+/// le paramètre `key`. `done` : message affiché dans le navigateur en cas de succès.
+pub fn wait_for_callback(listener: TcpListener, state: &str, key: &str, done: &str) -> Result<String, String> {
     let deadline = Instant::now() + LOGIN_TIMEOUT;
     loop {
         match listener.accept() {
@@ -103,10 +105,10 @@ pub fn wait_for_code(listener: TcpListener, state: &str) -> Result<String, Strin
                     let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
                     continue;
                 }
-                let result = parse_callback(line, state);
+                let result = parse_callback(line, state, key);
                 let body = match &result {
-                    Ok(_) => "Crate est connect\u{e9} \u{e0} Spotify. Tu peux fermer cet onglet.",
-                    Err(_) => "Connexion Spotify \u{e9}chou\u{e9}e. Retourne dans Crate pour le d\u{e9}tail.",
+                    Ok(_) => done,
+                    Err(_) => "Connexion \u{e9}chou\u{e9}e. Retourne dans Crate pour le d\u{e9}tail.",
                 };
                 let html = format!("<!doctype html><meta charset=utf-8><body style=\"font:16px sans-serif;background:#15100c;color:#f3e9da;display:grid;place-items:center;height:100vh;margin:0\">{body}</body>");
                 let _ = stream.write_all(
@@ -116,7 +118,7 @@ pub fn wait_for_code(listener: TcpListener, state: &str) -> Result<String, Strin
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() > deadline {
-                    return Err("Connexion Spotify abandonnée (pas de réponse du navigateur en 3 min).".into());
+                    return Err("Connexion abandonnée (pas de réponse du navigateur en 3 min).".into());
                 }
                 std::thread::sleep(Duration::from_millis(200));
             }
@@ -363,10 +365,12 @@ mod tests {
 
     #[test]
     fn callback_parsing() {
-        assert_eq!(parse_callback("GET /callback?code=abc&state=xyz HTTP/1.1", "xyz").unwrap(), "abc");
-        assert!(parse_callback("GET /callback?code=abc&state=bad HTTP/1.1", "xyz").is_err());
-        assert!(parse_callback("GET /callback?error=access_denied&state=xyz HTTP/1.1", "xyz").is_err());
-        assert!(parse_callback("GET /other?code=abc&state=xyz HTTP/1.1", "xyz").is_err());
+        assert_eq!(parse_callback("GET /callback?code=abc&state=xyz HTTP/1.1", "xyz", "code").unwrap(), "abc");
+        assert_eq!(parse_callback("GET /callback?token=t%2Fk&state=xyz HTTP/1.1", "xyz", "token").unwrap(), "t/k");
+        assert!(parse_callback("GET /callback?token=t&state=xyz HTTP/1.1", "xyz", "code").is_err());
+        assert!(parse_callback("GET /callback?code=abc&state=bad HTTP/1.1", "xyz", "code").is_err());
+        assert!(parse_callback("GET /callback?error=access_denied&state=xyz HTTP/1.1", "xyz", "token").is_err());
+        assert!(parse_callback("GET /other?code=abc&state=xyz HTTP/1.1", "xyz", "code").is_err());
     }
 
     fn album(id: &str, name: &str, artist: &str) -> AlbumMatch {

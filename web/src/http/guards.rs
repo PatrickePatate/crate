@@ -3,7 +3,9 @@ use laravel::container::singleton;
 use laravel::prelude::*;
 use sha2::{Digest, Sha256};
 
-use crate::models::User;
+use laravel::model::update;
+
+use crate::models::{ApiToken, User};
 
 #[singleton]
 pub struct ApiTokens;
@@ -22,6 +24,11 @@ impl RequestGuard for ApiTokens {
             return Ok(None);
         };
 
-        User::first_where(User::api_token.eq(Self::hash(token))).await
+        let Some(mut api_token) = ApiToken::first_where(ApiToken::token.eq(Self::hash(token))).await? else {
+            return Ok(None);
+        };
+        update!(api_token { last_used_at: laravel::now() }).await?;
+
+        User::find(api_token.user_id).await
     }
 }

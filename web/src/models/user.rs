@@ -15,8 +15,6 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
-    #[serde(skip)]
-    pub api_token: Option<String>,
     pub theme: String,
     pub handle: Option<String>,
     /// public, friends ou private : voir [`User::visible_to`].
@@ -24,6 +22,9 @@ pub struct User {
     pub share_notes: bool,
     pub share_purchase: bool,
     pub share_listening: bool,
+    /// Token Discogs partagé par les clients desktop ; en clair, il doit rester utilisable.
+    #[serde(skip)]
+    pub discogs_token: Option<String>,
     pub bio: Option<String>,
     #[serde(skip)]
     pub avatar: Option<String>,

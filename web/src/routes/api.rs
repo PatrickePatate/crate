@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 use crate::http::guards::ApiTokens;
-use crate::http::handlers::{collections, discogs_barcodes, discogs_releases, plays, profiles, vinyl_spotify, vinyls};
+use crate::http::handlers::{collections, discogs_barcodes, discogs_releases, discogs_tokens, plays, profiles, vinyl_spotify, vinyls};
 
 pub fn routes(route: &mut Router) {
     route.middleware(Authenticate::via::<ApiTokens>()).group(|route| {
@@ -16,6 +16,8 @@ pub fn routes(route: &mut Router) {
         route.put("/vinyls/{id}/spotify", vinyl_spotify::update);
         route.get("/discogs/barcode/{code}", discogs_barcodes::show);
         route.get("/discogs/releases/{id}", discogs_releases::show);
+        route.get("/discogs-token", discogs_tokens::show);
+        route.put("/discogs-token", discogs_tokens::update);
 
         // Collections
         route.get("/collections", collections::index);

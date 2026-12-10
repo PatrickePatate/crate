@@ -127,6 +127,7 @@ export const api = {
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   getServer: () => invoke<{ url: string | null }>("get_server"),
   setServer: (url: string, token: string) => invoke<void>("set_server", { url, token }),
+  remoteConnect: (url: string) => invoke<void>("remote_connect", { url }),
   disconnectServer: () => invoke<void>("disconnect_server"),
   pushLocalToServer: () => invoke<number>("push_local_to_server"),
   spotifyStatus: () => invoke<SpotifyStatus>("spotify_status"),

@@ -1,3 +1,4 @@
+mod api_token;
 mod collection;
 mod import;
 mod invitation;
@@ -7,6 +8,7 @@ mod vinyl;
 mod wish;
 
 pub use crate::support::shared::{DiscogsRelease, DiscogsSearchResult, Track};
+pub use api_token::ApiToken;
 pub use collection::{Collection, CollectionView, FAVORITES, clean_kind, clean_name};
 pub use import::Import;
 pub use invitation::Invitation;
