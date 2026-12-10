@@ -28,6 +28,7 @@ Crate is a vinyl collection app with two parts:
   docker compose exec crate crate invite
   ```
   It prints the link.
+- **Trap:** never run `ssh kiwi 'pgrep -f "docker compose up"'`, because pgrep matches its own command line and loops forever. That is what blocked the deploys on 2026-12-10.
 - **Docker image:** a multi-stage build (node 24 builds the assets, rust:1-slim builds the server, debian slim runs it). The CMD is `crate migrate --force && exec crate`.
 
 ## Local development
