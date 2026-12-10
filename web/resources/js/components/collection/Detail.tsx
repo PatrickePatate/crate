@@ -130,6 +130,9 @@ export default function Detail({ vinyl: v, collections, onClose }: { vinyl: Viny
                                 <button type="button" className="cx-btn primary" onClick={() => setEditing(true)}>
                                     Modifier
                                 </button>
+                                <a className="cx-btn" href={`https://www.discogs.com/release/${v.discogs_id}`} target="_blank" rel="noopener noreferrer">
+                                    Ouvrir dans Discogs
+                                </a>
                             </div>
                         </>
                     )}

@@ -9,6 +9,8 @@ export interface LinkSource {
 
 const q = (v: Vinyl, suffix = "") => encodeURIComponent(`${v.artist} ${v.title}${suffix}`);
 
+export const discogsUrl = (discogsId: number) => `https://www.discogs.com/release/${discogsId}`;
+
 export const LINK_SOURCES: LinkSource[] = [
   { id: "youtube", name: "YouTube", url: (v) => `https://www.youtube.com/results?search_query=${q(v, " full album")}` },
   { id: "deezer", name: "Deezer", url: (v) => `https://www.deezer.com/search/${q(v)}/album` },

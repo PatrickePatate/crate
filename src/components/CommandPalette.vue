@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { LINK_SOURCES } from "../lib/sources";
+import { LINK_SOURCES, discogsUrl } from "../lib/sources";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, type DiscogsSearchResult, type CollectionInfo, type Play, type Settings, type SpotifyAlbum, type Vinyl } from "../lib/api";
 import { ago } from "../composables/usePlays";
@@ -191,6 +191,13 @@ function addInto(r: { id: number; title: string }, c: CollectionInfo) {
   });
 }
 
+function openDiscogs(id: number) {
+  attempt("Ouverture de Discogs…", async () => {
+    await openUrl(discogsUrl(id));
+    hideOverlay();
+  });
+}
+
 function editField(f: Field) {
   field.value = f;
   setMode("field");
@@ -363,6 +370,7 @@ const items = computed<Item[]>(() => {
           hint: "navigateur",
           run: () => attempt(`Ouverture de ${src.name}…`, async () => openUrl(src.url(p))),
         })),
+        { id: "pv-discogs", label: "Ouvrir dans Discogs", run: () => openDiscogs(p.discogs_id) },
         { id: "pv-back", label: "Retour aux résultats", hint: "Échap", run: back },
       ];
     }
@@ -496,6 +504,7 @@ const items = computed<Item[]>(() => {
               },
             ]
           : []),
+        { id: "discogs-open", label: "Ouvrir dans Discogs", keywords: "page release", run: () => openDiscogs(v.discogs_id) },
         { id: "condition", label: `État du disque`, hint: v.condition ?? "non renseigné", run: () => setMode("condition") },
         ...(Object.keys(FIELDS) as Field[]).map((f) => ({
           id: `edit-${f}`,

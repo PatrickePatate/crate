@@ -148,6 +148,11 @@ export default function Browse({ vinyls, wishes = [], owned = [], signedIn = fal
                                 </p>
                             )}
                             <Facts rows={[['Label', open.label], ['Année', open.year]]} />
+                            <div className="cx-actions">
+                                <a className="cx-btn" href={`https://www.discogs.com/release/${open.discogs_id}`} target="_blank" rel="noopener noreferrer">
+                                    Ouvrir dans Discogs
+                                </a>
+                            </div>
                             {signedIn &&
                                 (has(open) ? (
                                     <p className="soc-note">Tu l’as déjà</p>
