@@ -719,7 +719,8 @@ const filtered = computed(() => {
   return list;
 });
 
-watch([query, mode], () => (active.value = 0));
+// Entrer dans un disque change la liste sans changer de mode : on repart du premier élément.
+watch([query, mode, currentId], () => (active.value = 0));
 // La liste suit la sélection au clavier.
 watch(active, () =>
   nextTick(() => document.getElementById(`cmd-${filtered.value[active.value]?.id}`)?.scrollIntoView({ block: "nearest" })),
