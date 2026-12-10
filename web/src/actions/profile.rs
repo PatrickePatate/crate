@@ -33,6 +33,7 @@ pub async fn card(owner: &User) -> laravel::Result<Value> {
         "handle": owner.handle,
         "bio": owner.bio,
         "avatar": owner.avatar.as_ref().map(|f| format!("/avatars/{f}")),
+        "live": owner.live_listening(),
         "listening": listening,
         "shelves": shelves,
     }))

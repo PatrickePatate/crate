@@ -6,6 +6,7 @@ import { Cover, Facts, Icon, Sheet, Tracks, closeDialog } from './ui';
 import { type CollectionGroup, type Vinyl, money } from './types';
 import Owners from './Owners';
 import Plays from './Plays';
+import Recommend from '../social/Recommend';
 
 const CONDITIONS = ['M', 'NM', 'VG+', 'VG', 'G+', 'G', 'F', 'P'];
 
@@ -48,6 +49,7 @@ export default function Detail({ vinyl: v, collections, onClose }: { vinyl: Viny
                     <h2 className="cx-title">{v.title}</h2>
                     <Owners vinylId={v.id} />
                     <Plays vinylId={v.id} />
+                    <Recommend vinyl={v} />
                     {fav && (
                         <button type="button" className="cx-heart" aria-pressed={v.collection_ids.includes(fav.id)} onClick={() => assign(v, toggleIn(v, collections, fav.id))}>
                             {v.collection_ids.includes(fav.id) ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}

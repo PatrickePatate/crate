@@ -22,6 +22,76 @@ pub fn normalize_url(url: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
+/// Modes du compte : invisible (pas de présence publiée) et ne pas déranger (pas de messages reçus).
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+pub struct Status {
+    pub incognito: bool,
+    pub dnd: bool,
+}
+
+/// Ce que l'on écoute, publié aux potes (`PUT /presence`).
+#[derive(Debug, serde::Serialize)]
+pub struct Presence {
+    pub artist: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Listening {
+    pub artist: String,
+    pub title: String,
+    pub album: Option<String>,
+    pub source: String,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Friend {
+    pub handle: String,
+    pub name: String,
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub dnd: bool,
+    #[serde(default)]
+    pub unread: i64,
+    pub listening: Option<Listening>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Recommendation {
+    pub artist: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discogs_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spotify_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Message {
+    pub id: i64,
+    pub from_me: bool,
+    pub body: Option<String>,
+    pub recommendation: Option<Recommendation>,
+    pub created_at: String,
+}
+
+/// `/messages/{handle}` avec le pseudo correctement encodé.
+fn messages_path(handle: &str) -> String {
+    let mut u = url::Url::parse("http://x").expect("URL fixe");
+    u.path_segments_mut().expect("base http").push("messages").push(handle);
+    u.path().to_string()
+}
+
 /// Réglages du compte sur le serveur.
 #[derive(Debug, serde::Deserialize)]
 pub struct Profile {
@@ -43,6 +113,7 @@ impl Remote {
             401 => Err("Serveur Crate : jeton refusé".into()),
             404 => Ok(None),
             204 => Ok(None),
+            403 => Err(res.json::<Value>().await.ok().and_then(|v| v["message"].as_str().map(String::from)).unwrap_or_else(|| "Serveur Crate : action refusée".into())),
             s if s >= 400 => Err(format!("Serveur Crate ({s}) : {}", res.text().await.unwrap_or_default())),
             _ => res.json().await.map(Some).map_err(|e| format!("Serveur Crate : réponse illisible ({e})")),
         }
@@ -64,6 +135,45 @@ impl Remote {
 
     pub async fn set_discogs_token(&self, http: &Client, token: Option<&str>) -> Result<(), String> {
         self.send::<Value>(http, Method::PUT, "/discogs-token", None, Some(json!({ "token": token }))).await.map(|_| ())
+    }
+
+    pub async fn status(&self, http: &Client) -> Result<Status, String> {
+        Ok(self.send(http, Method::GET, "/status", None, None).await?.unwrap_or_default())
+    }
+
+    pub async fn set_status(&self, http: &Client, incognito: Option<bool>, dnd: Option<bool>) -> Result<(), String> {
+        let mut body = serde_json::Map::new();
+        if let Some(v) = incognito {
+            body.insert("incognito".into(), v.into());
+        }
+        if let Some(v) = dnd {
+            body.insert("dnd".into(), v.into());
+        }
+        self.send::<Value>(http, Method::PUT, "/status", None, Some(Value::Object(body))).await.map(|_| ())
+    }
+
+    /// `None` : on n'écoute plus rien.
+    pub async fn set_presence(&self, http: &Client, p: Option<&Presence>) -> Result<(), String> {
+        let body = match p {
+            Some(p) => serde_json::to_value(p).map_err(|e| e.to_string())?,
+            None => json!({ "playing": null }),
+        };
+        self.send::<Value>(http, Method::PUT, "/presence", None, Some(body)).await.map(|_| ())
+    }
+
+    pub async fn friends(&self, http: &Client) -> Result<Vec<Friend>, String> {
+        Ok(self.send(http, Method::GET, "/friends", None, None).await?.unwrap_or_default())
+    }
+
+    pub async fn messages(&self, http: &Client, handle: &str, after: Option<i64>) -> Result<Vec<Message>, String> {
+        let path = format!("{}?after={}", messages_path(handle), after.unwrap_or(0));
+        Ok(self.send(http, Method::GET, &path, None, None).await?.unwrap_or_default())
+    }
+
+    pub async fn send_message(&self, http: &Client, handle: &str, body: Option<&str>, recommendation: Option<&Recommendation>) -> Result<Message, String> {
+        let payload = json!({ "body": body, "recommendation": recommendation });
+        let m: Option<Message> = self.send(http, Method::POST, &messages_path(handle), None, Some(payload)).await?;
+        m.ok_or_else(|| "Ce destinataire n'est pas dans tes potes".into())
     }
 
     /// Les pochettes du serveur sont des chemins relatifs (`/covers/42.jpg`).
@@ -156,6 +266,12 @@ mod tests {
         assert_eq!(normalize_url("http://192.168.1.20:8787").unwrap(), "http://192.168.1.20:8787");
         assert!(normalize_url("crate.exemple.fr").is_err());
         assert!(normalize_url("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn encodes_handle_in_messages_path() {
+        assert_eq!(messages_path("lucie"), "/messages/lucie");
+        assert_eq!(messages_path("a/b c"), "/messages/a%2Fb%20c");
     }
 
     #[test]

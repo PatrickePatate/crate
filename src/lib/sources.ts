@@ -17,3 +17,5 @@ export const LINK_SOURCES: LinkSource[] = [
   { id: "apple", name: "Apple Music", url: (v) => `https://music.apple.com/search?term=${q(v)}` },
   { id: "bandcamp", name: "Bandcamp", url: (v) => `https://bandcamp.com/search?q=${q(v)}&item_type=a` },
 ];
+
+export const spotifySearchUrl = (artist: string, title: string) => `https://open.spotify.com/search/${encodeURIComponent(`${artist} ${title}`)}`;

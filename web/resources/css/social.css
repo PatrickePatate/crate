@@ -62,3 +62,13 @@
 .soc-fieldset legend { padding: 0 4px; font-weight: 600; font-size: var(--fs-sm); }
 .soc-fieldset small { color: var(--muted); }
 .soc-fieldset[disabled] { opacity: .5; }
+
+.chat-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: grid; gap: var(--s-2); max-height: 320px; overflow-y: auto; }
+.chat-list li { max-width: 80%; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.chat-list li.me { justify-self: end; background: var(--accent-soft); }
+.chat-list p { margin: 0; }
+.chat-reco { display: flex; gap: var(--s-2); align-items: center; }
+.chat-reco img { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; }
+.chat-reco span { display: grid; gap: 2px; }
+.chat-form { display: flex; gap: var(--s-2); }
+.chat-form input { flex: 1; }

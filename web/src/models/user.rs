@@ -2,7 +2,9 @@ use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model, update};
 use laravel::prelude::*;
-use laravel::time::Timestamp;
+use laravel::db::Json;
+use laravel::time::{Dates, Timestamp, ToSpan};
+use serde_json::Value;
 
 #[model]
 #[derive(Authenticatable)]
@@ -22,6 +24,17 @@ pub struct User {
     pub share_notes: bool,
     pub share_purchase: bool,
     pub share_listening: bool,
+    /// Écoute jamais partagée (et présence effacée).
+    #[default]
+    pub incognito: bool,
+    /// Ne pas déranger : aucun message entrant.
+    #[default]
+    pub dnd: bool,
+    /// Écoute en direct {artist, title, album?, source, vinyl_id?}, valable 2 minutes après `listening_at`.
+    #[serde(skip)]
+    pub listening: Option<Json<Value>>,
+    #[serde(skip)]
+    pub listening_at: Option<Timestamp>,
     /// Token Discogs partagé par les clients desktop ; en clair, il doit rester utilisable.
     #[serde(skip)]
     pub discogs_token: Option<String>,
@@ -83,6 +96,25 @@ impl User {
             "friends" => viewer.is_some(),
             _ => viewer.is_some_and(|v| v.id == self.id),
         }
+    }
+
+    /// Pote = amitié acceptée, dans un sens ou l'autre.
+    pub async fn is_friend_of(&self, me: &User) -> laravel::Result<bool> {
+        Ok(self.id != me.id && crate::models::Friendship::between(self, me).await?.is_some_and(|f| f.accepted_at.is_some()))
+    }
+
+    /// Écoute en direct, si récente et autorisée.
+    pub fn live_listening(&self) -> Option<Value> {
+        if self.incognito || !self.share_listening {
+            return None;
+        }
+        let at = self.listening_at?;
+        if at.plus(2.minutes()) < laravel::now().timestamp() {
+            return None;
+        }
+        let mut live = self.listening.as_ref()?.0.clone();
+        live["at"] = at.to_string().into();
+        Some(live)
     }
 
     pub async fn find_by_handle(handle: &str) -> laravel::Result<Option<Self>> {

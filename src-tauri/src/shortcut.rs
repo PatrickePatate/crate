@@ -39,19 +39,23 @@ pub fn toggle_overlay(app: &AppHandle) {
     if w.is_visible().unwrap_or(false) {
         hide(&w);
     } else {
-        // Overlay : couvre l'écran courant (fenêtre transparente, sans bordure).
-        // Linux : maximisée (garde la transparence, contrairement au plein écran sous GNOME),
-        // l'état persiste entre deux affichages : plus de redimensionnement à chaque ouverture.
-        if cfg!(target_os = "linux") {
-            let _ = w.maximize();
-        } else if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
-            let _ = w.set_position(*m.position());
-            let _ = w.set_size(*m.size());
-        }
-        let _ = w.show();
-        let _ = w.set_focus();
-        let _ = w.emit("palette-shown", ());
+        show(&w);
     }
+}
+
+pub fn show<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
+    // Overlay : couvre l'écran courant (fenêtre transparente, sans bordure).
+    // Linux : maximisée (garde la transparence, contrairement au plein écran sous GNOME),
+    // l'état persiste entre deux affichages : plus de redimensionnement à chaque ouverture.
+    if cfg!(target_os = "linux") {
+        let _ = w.maximize();
+    } else if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+        let _ = w.set_position(*m.position());
+        let _ = w.set_size(*m.size());
+    }
+    let _ = w.show();
+    let _ = w.set_focus();
+    let _ = w.emit("palette-shown", ());
 }
 
 /// Enregistre le raccourci global. Sous Wayland, passe par le portail XDG (le compositeur

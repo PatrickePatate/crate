@@ -3,17 +3,19 @@ mod config;
 mod covers;
 mod db;
 mod discogs;
+mod media;
 mod models;
 mod remote;
 mod secrets;
 mod shortcut;
+mod social;
 mod spotify;
 
 use std::sync::Mutex;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -72,16 +74,26 @@ pub fn run() {
                 covers_dir,
                 spotify_token: Mutex::new(None),
                 discogs_token: Mutex::new(None),
+                social: Mutex::new(social::Social::default()),
             });
             if let Err(e) = shortcut::register(app.handle(), &accel) {
                 eprintln!("{e}");
             }
 
             let playing = MenuItem::with_id(app, "playing", "Rien en lecture", false, None::<&str>)?;
+            // Désactivés tant qu'aucun serveur n'est configuré (le rafraîchissement les active).
+            let friends = Submenu::with_id(app, "friends", "Potes", false)?;
+            let incognito = CheckMenuItem::with_id(app, "incognito", "Incognito", false, false, None::<&str>)?;
+            let dnd = CheckMenuItem::with_id(app, "dnd", "Ne pas déranger", false, false, None::<&str>)?;
+            app.manage(social::TrayItems { friends: friends.clone(), incognito: incognito.clone(), dnd: dnd.clone() });
             let menu = Menu::with_items(
                 app,
                 &[
                     &playing,
+                    &PredefinedMenuItem::separator(app)?,
+                    &friends,
+                    &incognito,
+                    &dnd,
                     &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, "open", "Ouvrir Crate", true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
@@ -97,6 +109,35 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => shortcut::toggle_overlay(app),
                     "quit" => app.exit(0),
+                    "incognito" | "dnd" => {
+                        // La case est déjà basculée par le système : on envoie son nouvel état.
+                        let (app, id) = (app.clone(), event.id.as_ref().to_string());
+                        tauri::async_runtime::spawn(async move {
+                            let items = app.state::<social::TrayItems>();
+                            let item = if id == "incognito" { &items.incognito } else { &items.dnd };
+                            let on = item.is_checked().unwrap_or(false);
+                            let state = app.state::<commands::AppState>();
+                            let (i, d) = if id == "incognito" { (Some(on), None) } else { (None, Some(on)) };
+                            let res = match commands::remote_of(&state) {
+                                Ok(Some(r)) => r.set_status(&state.http, i, d).await,
+                                _ => Ok(()),
+                            };
+                            if let Err(e) = res {
+                                eprintln!("modes : {e}");
+                            }
+                        });
+                    }
+                    id if id.starts_with("friend:") => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            shortcut::show(&w);
+                            let (w, handle) = (w.clone(), id["friend:".len()..].to_string());
+                            // Après « palette-shown », qui remet la palette à zéro.
+                            tauri::async_runtime::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                                let _ = w.emit("open-chat", handle);
+                            });
+                        }
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -110,6 +151,7 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            social::spawn_refresh(app.handle().clone());
             spawn_tray_now_playing(app.handle().clone(), playing);
             Ok(())
         })
@@ -150,29 +192,43 @@ pub fn run() {
             commands::spotify_play,
             commands::spotify_control,
             commands::spotify_now_playing,
+            commands::get_social_status,
+            commands::set_social_status,
+            commands::list_friends,
+            commands::get_messages,
+            commands::send_message,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
-/// Keeps the tray menu's first line and tooltip in sync with Spotify, even while the overlay is hidden.
+/// Keeps the tray menu's first line and tooltip in sync with what plays (Spotify, else the OS player),
+/// and publishes it to friends.
 fn spawn_tray_now_playing(app: tauri::AppHandle, item: MenuItem<tauri::Wry>) {
     tauri::async_runtime::spawn(async move {
         let mut last = String::new();
+        let mut presence = social::PresenceSync::default();
         loop {
-            let np = commands::spotify_now_playing(app.state::<commands::AppState>()).await.ok().flatten();
+            let state = app.state::<commands::AppState>();
+            let np = commands::now_playing_any(&state).await;
+            presence.push(&state, np.as_ref()).await;
+            let unread = state.social.lock().map(|s| s.unread).unwrap_or(0);
             let line = match &np {
                 Some(n) if n.is_playing => format!("▶ {} — {}", n.artist, n.track),
                 Some(n) => format!("⏸ {} — {}", n.artist, n.track),
                 None => "Rien en lecture".to_string(),
             };
-            if line != last {
+            let key = format!("{line}\u{0}{unread}");
+            if key != last {
                 let _ = item.set_text(&line);
                 if let Some(tray) = app.tray_by_id("crate") {
-                    let tip = if np.is_some() { format!("Crate · {line}") } else { "Crate".to_string() };
+                    let mut tip = if np.is_some() { format!("Crate · {line}") } else { "Crate".to_string() };
+                    if unread > 0 {
+                        tip += &format!(" · {unread} message{} non lu{}", if unread > 1 { "s" } else { "" }, if unread > 1 { "s" } else { "" });
+                    }
                     let _ = tray.set_tooltip(Some(tip));
                 }
-                last = line;
+                last = key;
             }
             tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         }

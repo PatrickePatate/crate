@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 use crate::http::guards::ApiTokens;
-use crate::http::handlers::{collections, discogs_barcodes, discogs_releases, discogs_tokens, plays, profiles, vinyl_spotify, vinyls};
+use crate::http::handlers::{collections, discogs_barcodes, discogs_releases, discogs_tokens, friends, friendships, messages, plays, presences, profiles, statuses, vinyl_spotify, vinyls};
 
 pub fn routes(route: &mut Router) {
     route.middleware(Authenticate::via::<ApiTokens>()).group(|route| {
@@ -23,6 +23,17 @@ pub fn routes(route: &mut Router) {
         route.get("/collections", collections::index);
         route.post("/collections", collections::store_api);
         route.put("/vinyls/{id}/collections", collections::assign_api);
+
+        // Social
+        route.get("/status", statuses::show);
+        route.put("/status", statuses::update);
+        route.put("/presence", presences::update);
+        route.get("/friends", friends::list);
+        route.get("/friend-requests", friendships::index);
+        route.post("/friends/{handle}", friendships::store);
+        route.delete("/friends/{handle}", friendships::destroy);
+        route.get("/messages/{handle}", messages::index);
+        route.post("/messages/{handle}", messages::store);
 
         // Listening history
         route.get("/plays", plays::index);

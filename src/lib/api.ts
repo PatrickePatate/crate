@@ -114,6 +114,8 @@ export interface NowPlaying {
   progress_ms: number;
   duration_ms: number;
   device: string | null;
+  /** "spotify", ou "system" quand c'est un autre lecteur du bureau. */
+  source: "spotify" | "system";
 }
 
 export type SpotifyAction = "pause" | "resume" | "next" | "previous";
@@ -143,6 +145,12 @@ export const api = {
   createCollection: (name: string, kind: "physical" | "list") => invoke<CollectionInfo[]>("create_collection", { name, kind }),
   setVinylCollections: (id: number, collectionIds: number[]) => invoke<Vinyl>("set_vinyl_collections", { id, collectionIds }),
   spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
+  getSocialStatus: () => invoke<SocialStatus | null>("get_social_status"),
+  setSocialStatus: (s: Partial<SocialStatus>) => invoke<SocialStatus>("set_social_status", { incognito: s.incognito ?? null, dnd: s.dnd ?? null }),
+  listFriends: () => invoke<Friend[]>("list_friends"),
+  getMessages: (handle: string, after: number | null = null) => invoke<ChatMessage[]>("get_messages", { handle, after }),
+  sendMessage: (handle: string, body: string | null, recommendation: Recommendation | null = null) =>
+    invoke<ChatMessage>("send_message", { handle, body, recommendation }),
   spotifyNowPlaying: () => invoke<NowPlaying | null>("spotify_now_playing"),
   discogsSearch: (query: string) => invoke<DiscogsSearchResult[]>("discogs_search", { query }),
   discogsRelease: (id: number) => invoke<DiscogsRelease>("discogs_release", { id }),
@@ -169,4 +177,36 @@ export interface PlayInfo {
   count: number;
   last_played_at: string | null;
   recent: Play[];
+}
+
+export interface SocialStatus {
+  incognito: boolean;
+  dnd: boolean;
+}
+
+export interface Friend {
+  handle: string;
+  name: string;
+  avatar_url: string | null;
+  dnd: boolean;
+  unread: number;
+  listening: { artist: string; title: string; album: string | null; source: string; at: string } | null;
+}
+
+export interface Recommendation {
+  artist: string;
+  title: string;
+  album?: string | null;
+  discogs_id?: number | null;
+  cover_url?: string | null;
+  spotify_url?: string | null;
+  note?: string | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  from_me: boolean;
+  body: string | null;
+  recommendation: Recommendation | null;
+  created_at: string;
 }

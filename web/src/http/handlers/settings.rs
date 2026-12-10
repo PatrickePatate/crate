@@ -24,5 +24,7 @@ pub async fn show(Authenticated(mut user): Authenticated<User>) -> laravel::Resu
         .map(|t| serde_json::json!({ "id": t.id, "name": t.name, "created_at": t.created_at, "last_used_at": t.last_used_at }))
         .collect();
 
-    Ok(inertia::render("Settings", props! { invitations, tokens, handle, privacy, server_url => base }))
+    let modes = serde_json::json!({ "incognito": user.incognito, "dnd": user.dnd });
+
+    Ok(inertia::render("Settings", props! { invitations, modes, tokens, handle, privacy, server_url => base }))
 }

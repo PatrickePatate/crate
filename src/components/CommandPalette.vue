@@ -4,11 +4,12 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LINK_SOURCES, discogsUrl } from "../lib/sources";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, type DiscogsSearchResult, type CollectionInfo, type Play, type Settings, type SpotifyAlbum, type Vinyl } from "../lib/api";
+import { api, type DiscogsSearchResult, type CollectionInfo, type Friend, type Play, type SocialStatus, type Settings, type SpotifyAlbum, type Vinyl } from "../lib/api";
 import { ago } from "../composables/usePlays";
 import { checkForUpdate, installUpdate, pending as pendingUpdate } from "../composables/useUpdater";
 import { useCollection } from "../composables/useCollection";
 import StatsView from "./StatsView.vue";
+import ChatView from "./ChatView.vue";
 import { coverSrc } from "../lib/cover";
 import { preview, useSelection } from "../composables/useSelection";
 import { THEMES, syncThemeFromServer, theme, type Theme } from "../composables/useTheme";
@@ -34,7 +35,7 @@ interface Item {
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update" | "collections";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update" | "collections" | "friends" | "chat" | "recoFriend" | "recoNote";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -48,7 +49,7 @@ const FIELDS: Record<Field, string> = {
 };
 const field = ref<Field>("notes");
 
-const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall", "preview", "plays", "update"];
+const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall", "preview", "plays", "update", "friends", "recoFriend"];
 const WALL_COLS = 4;
 const grp = (group: string, list: Item[]): Item[] => list.map((it) => ({ ...it, group }));
 
@@ -64,6 +65,10 @@ const serverUrl = ref<string | null>(null);
 const serverToken = ref("");
 const discogsResults = ref<DiscogsSearchResult[]>([]);
 const spotifyAlbums = ref<SpotifyAlbum[]>([]);
+const friends = ref<Friend[]>([]);
+const chatWith = ref<{ handle: string; name: string } | null>(null);
+const recoTo = ref<Friend | null>(null);
+const socialStatus = ref<SocialStatus | null>(null);
 const busy = ref<string | null>(null);
 const error = ref<string | null>(null);
 const text = ref("");
@@ -312,6 +317,47 @@ const switchCollections = computed<Item[]>(() => {
   ];
 });
 
+async function refreshSocial() {
+  socialStatus.value = serverUrl.value ? await api.getSocialStatus().catch(() => null) : null;
+}
+
+function showFriends(mode: "friends" | "recoFriend" = "friends") {
+  setMode(mode);
+  friends.value = [];
+  attempt("Chargement des potes…", async () => {
+    friends.value = await api.listFriends();
+  });
+}
+
+function openChat(f: { handle: string; name: string }) {
+  chatWith.value = f;
+  setMode("chat");
+}
+
+function toggleMode(key: keyof SocialStatus) {
+  attempt("…", async () => {
+    socialStatus.value = await api.setSocialStatus({ [key]: !socialStatus.value?.[key] });
+  });
+}
+
+/** Envoie le disque ouvert à un pote, avec une note facultative. */
+function sendReco() {
+  const v = current.value;
+  const to = recoTo.value;
+  if (!v || !to) return;
+  attempt("Envoi…", async () => {
+    await api.sendMessage(to.handle, null, {
+      artist: v.artist,
+      title: v.title,
+      album: v.title,
+      discogs_id: v.discogs_id,
+      cover_url: v.cover_path?.startsWith("http") ? v.cover_path : null,
+      note: text.value.trim() || null,
+    });
+    openChat(to);
+  });
+}
+
 const recentPlays = ref<Play[]>([]);
 
 function showPlays() {
@@ -338,6 +384,22 @@ function searchUpdate(quiet: boolean) {
 const items = computed<Item[]>(() => {
   const v = current.value;
   switch (mode.value) {
+    case "friends":
+    case "recoFriend":
+      return [
+        ...friends.value.map((f) => ({
+          id: `friend-${f.handle}`,
+          label: f.name,
+          hint: [f.listening && `${f.listening.artist} · ${f.listening.title}`, f.unread && `${f.unread} non lu${f.unread > 1 ? "s" : ""}`, f.dnd && "ne pas déranger"].filter(Boolean).join(" · ") || undefined,
+          keywords: f.handle,
+          run: () => {
+            if (mode.value === "friends") return openChat(f);
+            setMode("recoNote");
+            recoTo.value = f;
+          },
+        })),
+        ...(!friends.value.length && !busy.value ? [{ id: "friends-none", label: "Aucun pote pour l'instant", run: () => setMode("commands") }] : []),
+      ];
     case "plays":
       return recentPlays.value.flatMap((p) => {
         const x = state.all.find((a) => a.id === p.vinyl_id);
@@ -477,8 +539,10 @@ const items = computed<Item[]>(() => {
           })),
           { id: "sp-choose", label: "Choisir l'album Spotify", hint: v.spotify_album_id ? "associé" : undefined, run: chooseAlbum },
         ]
-      : [];
-  const transport: Item[] = np
+      : v
+        ? [{ id: "sp-play", label: "Écouter sur Spotify", hint: sp?.client_id_set ? "connecter Spotify d'abord" : "Client ID requis", run: sp?.client_id_set ? connectSpotify : () => setMode("spotifyId") }]
+        : [];
+  const transport: Item[] = np && np.source !== "system"
     ? [
         {
           id: "sp-toggle",
@@ -488,6 +552,23 @@ const items = computed<Item[]>(() => {
         },
         { id: "sp-next", label: "Piste suivante", run: () => attempt("…", () => control("next")) },
         { id: "sp-prev", label: "Piste précédente", run: () => attempt("…", () => control("previous")) },
+      ]
+    : [];
+  const social: Item[] = serverUrl.value
+    ? [
+        { id: "friends", label: "Potes", hint: "qui écoute quoi", keywords: "amis messages chat", run: () => showFriends() },
+        {
+          id: "mode-incognito",
+          label: socialStatus.value?.incognito ? "Incognito : désactiver" : "Incognito : activer",
+          hint: "ne plus montrer ce que j'écoute",
+          run: () => toggleMode("incognito"),
+        },
+        {
+          id: "mode-dnd",
+          label: socialStatus.value?.dnd ? "Ne pas déranger : désactiver" : "Ne pas déranger : activer",
+          hint: "refuser les messages",
+          run: () => toggleMode("dnd"),
+        },
       ]
     : [];
   const spotifySettings: Item[] = [
@@ -523,6 +604,7 @@ const items = computed<Item[]>(() => {
               },
             ]
           : []),
+        ...(serverUrl.value ? [{ id: "reco", label: "Recommander à un pote", keywords: "envoyer partager ami", run: () => showFriends("recoFriend") }] : []),
         { id: "discogs-open", label: "Ouvrir dans Discogs", keywords: "page release", run: () => openDiscogs(v.discogs_id) },
         { id: "condition", label: `État du disque`, hint: v.condition ?? "non renseigné", run: () => setMode("condition") },
         ...(Object.keys(FIELDS) as Field[]).map((f) => ({
@@ -540,6 +622,7 @@ const items = computed<Item[]>(() => {
     ...grp("Écoute", [...listening, ...sources]),
     ...grp("Disque", record),
     ...grp("Lecture", transport),
+    ...grp("Potes", social),
     ...grp("Collections", switchCollections.value),
     ...grp(activeCollection.value ? `Dans « ${activeCollection.value.name} »` : "Collection", [
       { id: "wall", label: "Parcourir la collection", hint: `${state.vinyls.length} pochettes`, run: () => setMode("wall") },
@@ -654,6 +737,8 @@ const placeholder = computed(() => {
   if (mode.value === "wall") return "Filtrer par artiste, titre, label, année, genre…";
   if (mode.value === "confirm") return "Confirmer ?";
   if (mode.value === "spotifyAlbums") return "Filtrer les albums Spotify…";
+  if (mode.value === "friends") return "Choisir un pote…";
+  if (mode.value === "recoFriend") return "Recommander à qui ?";
   if (mode.value === "collections") return "Choisir une collection, ou taper un nom pour en créer une…";
   return current.value ? `${current.value.artist} — ${current.value.title} · action ou autre disque…` : "Disque, commande ou recherche Discogs…";
 });
@@ -677,6 +762,10 @@ const panelTitle = computed(
       shortcut: "Réglages / Raccourci",
       plays: "Écoutes récentes",
       update: "Mise à jour",
+      friends: "Potes",
+      recoFriend: "Recommander / Pote",
+      recoNote: "Recommander / Note",
+      chat: chatWith.value ? `Potes / ${chatWith.value.name}` : "Potes",
     })[mode.value],
 );
 
@@ -702,6 +791,10 @@ function onKey(e: KeyboardEvent) {
     if (e.key === "Enter") saveSpotifyId();
   } else if (mode.value === "server") {
     if (e.key === "Enter") saveServer();
+  } else if (mode.value === "chat") {
+    // La saisie et l'envoi (⏎) sont gérés par ChatView.
+  } else if (mode.value === "recoNote") {
+    if (e.key === "Enter") sendReco();
   } else if (mode.value === "field") {
     // Les notes sont multilignes : Ctrl+⏎ ; les autres champs : ⏎.
     if (e.key === "Enter" && (field.value !== "notes" || e.ctrlKey || e.metaKey)) {
@@ -765,6 +858,7 @@ async function refreshSettings() {
   settings.value = await api.getSettings().catch(() => null);
   autostart.value = await api.getAutostart().catch(() => false);
   serverUrl.value = (await api.getServer().catch(() => null))?.url ?? null;
+  void refreshSocial();
 }
 
 function saveServer() {
@@ -812,6 +906,11 @@ onMounted(() => {
   reset();
   searchUpdate(true);
   listen("palette-shown", reset);
+  // Depuis le menu de la barre système : ouvre la discussion avec ce pote.
+  listen<string>("open-chat", async (e) => {
+    const f = (await api.listFriends().catch(() => [])).find((x) => x.handle === e.payload);
+    openChat(f ?? { handle: e.payload, name: e.payload });
+  });
   listen("overlay-hidden", stopPolling);
   // L'overlay se cache dès qu'une autre fenêtre prend le focus.
   getCurrentWindow().onFocusChanged(({ payload: focused }) => {
@@ -924,6 +1023,16 @@ onMounted(() => {
         Avec un serveur, ta collection vit sur lui et se partage entre tes Crate et n'importe quel navigateur (ouvre son adresse).
         La collection locale reste intacte : « Serveur : envoyer ma collection locale » la recopie.
       </p>
+    </template>
+
+    <ChatView v-else-if="mode === 'chat' && chatWith" :key="chatWith.handle" :handle="chatWith.handle" :name="chatWith.name" />
+
+    <template v-else-if="mode === 'recoNote'">
+      <div class="prompt">
+        <span class="caret">›</span>
+        <input ref="input" v-model="text" autocomplete="off" :placeholder="`Un mot pour ${recoTo?.name ?? ''} (facultatif), puis ⏎`" aria-label="Note de recommandation" :disabled="!!busy" />
+      </div>
+      <p class="help">{{ current?.artist }} — {{ current?.title }} sera envoyé à {{ recoTo?.name }}.</p>
     </template>
 
     <template v-else-if="mode === 'stats'">

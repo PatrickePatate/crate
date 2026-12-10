@@ -6,6 +6,7 @@ export interface Card {
     handle: string | null;
     bio: string | null;
     avatar: string | null;
+    live: { artist: string; title: string; album: string | null; source: string } | null;
     listening: { vinyl: Vinyl; played_at: string } | null;
     shelves: { id: number; name: string; items: { vinyl: Vinyl; note: string | null }[] }[];
 }
@@ -32,7 +33,16 @@ export default function ProfileCard({ card }: { card: Card }) {
                     {card.handle && <p className="pf-handle">@{card.handle}</p>}
                     {card.bio && <p className="pf-bio">{card.bio}</p>}
                 </div>
-                {card.listening && (
+                {card.live ? (
+                    <div className="pf-now live">
+                        <span className="pf-now-text">
+                            <small>En écoute</small>
+                            <b>{card.live.title}</b>
+                            <span>{card.live.artist}</span>
+                        </span>
+                    </div>
+                ) : (
+                    card.listening && (
                     <div className={live ? 'pf-now live' : 'pf-now'}>
                         <span className="pf-now-cover">
                             <Cover src={card.listening.vinyl.cover_path} name={card.listening.vinyl.artist} />
@@ -43,6 +53,7 @@ export default function ProfileCard({ card }: { card: Card }) {
                             <span>{card.listening.vinyl.artist}</span>
                         </span>
                     </div>
+                    )
                 )}
             </section>
 

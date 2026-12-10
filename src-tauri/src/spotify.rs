@@ -289,6 +289,8 @@ pub struct NowPlaying {
     pub progress_ms: i64,
     pub duration_ms: i64,
     pub device: Option<String>,
+    /// "spotify" ou "system" (lecteur détecté via l'OS).
+    pub source: String,
 }
 
 pub fn map_now_playing(v: &Value) -> Option<NowPlaying> {
@@ -303,6 +305,7 @@ pub fn map_now_playing(v: &Value) -> Option<NowPlaying> {
         progress_ms: v["progress_ms"].as_i64().unwrap_or(0),
         duration_ms: item["duration_ms"].as_i64().unwrap_or(0),
         device: v["device"]["name"].as_str().map(String::from),
+        source: "spotify".into(),
     })
 }
 

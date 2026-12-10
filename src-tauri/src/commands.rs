@@ -19,6 +19,8 @@ pub struct AppState {
     pub spotify_token: Mutex<Option<(String, std::time::Instant)>>,
     /// Token Discogs partagé par le serveur, gardé le temps de la session (jamais écrit en local).
     pub discogs_token: Mutex<Option<String>>,
+    /// Modes du compte et messages non lus, tels que vus au dernier rafraîchissement.
+    pub social: Mutex<crate::social::Social>,
 }
 
 /// Token Discogs : le local d'abord, sinon celui du serveur (un seul token Discogs par compte).
@@ -516,15 +518,78 @@ pub async fn spotify_control(state: State<'_, AppState>, action: String) -> Resu
     Ok(())
 }
 
-#[tauri::command]
-pub async fn spotify_now_playing(state: State<'_, AppState>) -> Result<Option<spotify::NowPlaying>, String> {
-    let v = spotify_call(&state, reqwest::Method::GET, "/me/player", None).await;
+/// Spotify s'il joue, sinon ce que l'OS annonce (MPRIS / SMTC) ; à défaut, une pause de l'un ou de l'autre.
+pub async fn now_playing_any(state: &AppState) -> Option<spotify::NowPlaying> {
+    let sp = spotify_now_playing_api(state).await.ok().flatten();
+    if sp.as_ref().is_some_and(|n| n.is_playing) {
+        return sp;
+    }
+    let sys = crate::media::now_playing().await;
+    if sys.as_ref().is_some_and(|n| n.is_playing) {
+        return sys;
+    }
+    sp.or(sys)
+}
+
+async fn spotify_now_playing_api(state: &AppState) -> Result<Option<spotify::NowPlaying>, String> {
+    let v = spotify_call(state, reqwest::Method::GET, "/me/player", None).await;
     match v {
         Ok(v) => Ok(v.as_ref().and_then(spotify::map_now_playing)),
         // Rien en cours de lecture : pas une erreur pour l'affichage.
         Err(spotify::ApiError::NoActiveDevice) => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+#[tauri::command]
+pub async fn spotify_now_playing(state: State<'_, AppState>) -> Result<Option<spotify::NowPlaying>, String> {
+    Ok(now_playing_any(&state).await)
+}
+
+// ───────────── Potes ─────────────
+
+fn social_remote(state: &AppState) -> Result<Remote, String> {
+    remote_of(state)?.ok_or_else(|| "Les potes demandent un serveur Crate".into())
+}
+
+#[tauri::command]
+pub async fn get_social_status(state: State<'_, AppState>) -> Result<Option<remote::Status>, String> {
+    match remote_of(&state)? {
+        Some(r) => Ok(Some(r.status(&state.http).await?)),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub async fn set_social_status(app: AppHandle, state: State<'_, AppState>, incognito: Option<bool>, dnd: Option<bool>) -> Result<remote::Status, String> {
+    let r = social_remote(&state)?;
+    r.set_status(&state.http, incognito, dnd).await?;
+    let status = r.status(&state.http).await?;
+    crate::social::apply_status(&app, status);
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn list_friends(state: State<'_, AppState>) -> Result<Vec<remote::Friend>, String> {
+    match remote_of(&state)? {
+        Some(r) => r.friends(&state.http).await,
+        None => Ok(vec![]),
+    }
+}
+
+#[tauri::command]
+pub async fn get_messages(state: State<'_, AppState>, handle: String, after: Option<i64>) -> Result<Vec<remote::Message>, String> {
+    social_remote(&state)?.messages(&state.http, &handle, after).await
+}
+
+#[tauri::command]
+pub async fn send_message(
+    state: State<'_, AppState>,
+    handle: String,
+    body: Option<String>,
+    recommendation: Option<remote::Recommendation>,
+) -> Result<remote::Message, String> {
+    social_remote(&state)?.send_message(&state.http, &handle, body.as_deref(), recommendation.as_ref()).await
 }
 
 // ───────────── Lancement à l'ouverture de session ─────────────
@@ -545,7 +610,7 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
 // ───────────── Serveur Crate ─────────────
 
 /// Serveur configuré (adresse + jeton) : la collection y vit à la place de la base locale.
-fn remote_of(state: &AppState) -> Result<Option<Remote>, String> {
+pub(crate) fn remote_of(state: &AppState) -> Result<Option<Remote>, String> {
     let cfg = config::load(&state.config_path)?;
     let Some(url) = cfg.server_url.clone() else { return Ok(None) };
     let token = secrets::read(&Keyring, secrets::SERVER_TOKEN, &cfg.server_token)

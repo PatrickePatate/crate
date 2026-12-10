@@ -22,10 +22,10 @@ watch(nowPlaying, () => (fetchedAt = Date.now()));
 </script>
 
 <template>
-  <section v-if="status?.connected" class="panel now">
+  <section v-if="status?.connected || nowPlaying" class="panel now">
     <header class="panel-head">
       <span class="panel-title">En écoute</span>
-      <span class="meta">{{ nowPlaying ? (nowPlaying.is_playing ? nowPlaying.device ?? "Spotify" : "En pause") : "Silence" }}</span>
+      <span class="meta">{{ nowPlaying ? (nowPlaying.is_playing ? nowPlaying.device ?? (nowPlaying.source === "system" ? "Lecteur du système" : "Spotify") : "En pause") : "Silence" }}</span>
     </header>
     <div v-if="nowPlaying" class="row">
       <img v-if="nowPlaying.image" :src="nowPlaying.image" alt="" class="art" :class="{ spinning: nowPlaying.is_playing }" />

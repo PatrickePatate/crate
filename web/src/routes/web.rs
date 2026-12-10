@@ -3,7 +3,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     collections, exports, imports, stats,
-    friends, my_profile, public_profiles, vinyl_owners, wishes,
+    friends, friendships, messages, statuses, my_profile, public_profiles, vinyl_owners, wishes,
     api_tokens, desktop_connections, collection, installs, plays, covers, discogs_barcodes, discogs_releases, discogs_searches, invitations, profiles, registrations, sessions, settings,
 };
 
@@ -44,7 +44,13 @@ pub fn routes(route: &mut Router) {
         route.put("/collections/{id}/public", my_profile::shelf);
         route.put("/collections/{id}/notes/{vinyl}", my_profile::note);
         route.get("/friends", friends::index);
+        route.get("/friends.json", friends::list);
+        route.post("/friends/{handle}", friendships::store);
+        route.delete("/friends/{handle}", friendships::destroy);
         route.get("/friends/{handle}", friends::show);
+        route.get("/messages/{handle}", messages::index);
+        route.post("/messages/{handle}", messages::store);
+        route.put("/status", statuses::update);
         route.get("/vinyls/{id}/owners", vinyl_owners::show);
         route.get("/wishlist", wishes::index);
         route.post("/wishlist", wishes::store);

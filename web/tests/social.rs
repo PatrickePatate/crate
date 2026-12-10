@@ -1,6 +1,9 @@
+use app::http::guards::ApiTokens;
+use app::models::ApiToken;
 use app::actions::wishes;
-use app::models::{User, Vinyl, Wish};
+use app::models::{Friendship, Message, User, Vinyl, Wish};
 use laravel::model::{create, update};
+use laravel::time::{Dates, ToSpan};
 use laravel::testing::prelude::*;
 
 fn wish_form(discogs_id: i64) -> serde_json::Value {
@@ -236,6 +239,139 @@ async fn privacy_settings_are_validated_and_saved(app: Application) -> laravel::
         .assert_redirect();
     let saved = User::find(me.id).await?.unwrap();
     assert_eq!((saved.visibility.as_str(), saved.share_notes, saved.share_listening), ("private", true, false));
+
+    Ok(())
+}
+
+const ANA: &str = "ana-token-0123456789";
+const BEN: &str = "ben-token-0123456789";
+
+/// Deux comptes avec jeton ; Ben a un identifiant.
+async fn duo() -> laravel::Result<(User, User, String)> {
+    let ana = User::factory().create().await?;
+    let mut ben = User::factory().create().await?;
+    create!(ApiToken { user_id: ana.id, token: ApiTokens::hash(ANA) }).await?;
+    create!(ApiToken { user_id: ben.id, token: ApiTokens::hash(BEN) }).await?;
+    let handle = ben.ensure_handle().await?;
+    create!(Friendship { user_id: ana.id, friend_id: ben.id, accepted_at: laravel::now() }).await?;
+    Ok((ana, ben, handle))
+}
+
+#[laravel::test]
+async fn modes_round_trip_and_dnd_blocks_messages(app: Application) -> laravel::Result<()> {
+    let (_ana, ben, handle) = duo().await?;
+
+    app.get("/api/status").token(ANA).await.assert_ok().assert_json_path("incognito", false).assert_json_path("dnd", false);
+    app.put("/api/status").token(BEN).json(json!({ "dnd": true })).await.assert_ok().assert_json_path("dnd", true).assert_json_path("incognito", false);
+    app.get("/api/status").token(BEN).await.assert_json_path("dnd", true);
+
+    app.post(&format!("/api/messages/{handle}")).token(ANA).json(json!({ "body": "salut" })).await.assert_status(403);
+    assert_eq!(Message::query().count().await?, 0);
+
+    app.put("/api/status").token(BEN).json(json!({ "dnd": false })).await.assert_ok();
+    app.post(&format!("/api/messages/{handle}")).token(ANA).json(json!({ "body": "salut" })).await.assert_created();
+    assert!(ben.id > 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn messages_need_a_friend_and_content_and_mark_read(app: Application) -> laravel::Result<()> {
+    let (ana, _ben, handle) = duo().await?;
+    let ana_handle = { let mut a = ana.clone(); a.ensure_handle().await? };
+
+    app.post("/api/messages/personne").token(ANA).json(json!({ "body": "x" })).await.assert_not_found();
+    app.post(&format!("/api/messages/{handle}")).token(ANA).json(json!({})).await.assert_status(422);
+    app.post(&format!("/api/messages/{handle}")).token(ANA).json(json!({ "body": "x".repeat(2001) })).await.assert_status(422);
+
+
+    app.post(&format!("/api/messages/{handle}")).token(ANA).json(json!({ "body": "salut" })).await.assert_created().assert_json_path("from_me", true);
+    app.post(&format!("/api/messages/{handle}"))
+        .token(ANA)
+        .json(json!({ "recommendation": { "artist": "Miles Davis", "title": "Kind of Blue", "note": "écoute" } }))
+        .await
+        .assert_created()
+        .assert_json_path("recommendation.artist", "Miles Davis");
+
+    app.get("/api/friends").token(BEN).await.assert_ok().assert_json_path("0.handle", ana_handle.as_str()).assert_json_path("0.unread", 2);
+    app.get(&format!("/api/messages/{ana_handle}")).token(BEN).await.assert_ok().assert_json_count(2).assert_json_path("0.from_me", false);
+    app.get("/api/friends").token(BEN).await.assert_json_path("0.unread", 0);
+    app.get(&format!("/api/messages/{ana_handle}?after=999")).token(BEN).await.assert_json_count(0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn presence_is_live_for_two_minutes_and_hidden_in_incognito(app: Application) -> laravel::Result<()> {
+    let (ana, _ben, _handle) = duo().await?;
+    let play = json!({ "artist": "Nina Simone", "title": "Feeling Good", "source": "spotify" });
+
+    app.put("/api/presence").token(ANA).json(play.clone()).await.assert_status(204);
+    app.get("/api/friends").token(BEN).await.assert_json_path("0.listening.title", "Feeling Good").assert_json_path("0.listening.source", "spotify");
+
+    // Expire après 2 minutes.
+    let mut ana = User::find(ana.id).await?.unwrap();
+    update!(ana { listening_at: laravel::now().minus(3.minutes()) }).await?;
+    app.get("/api/friends").token(BEN).await.assert_json_path("0.listening", serde_json::Value::Null);
+
+    // Incognito : rien n'est enregistré et la présence existante est effacée.
+    app.put("/api/presence").token(ANA).json(play.clone()).await.assert_status(204);
+    app.put("/api/status").token(ANA).json(json!({ "incognito": true })).await.assert_ok();
+    app.get("/api/friends").token(BEN).await.assert_json_path("0.listening", serde_json::Value::Null);
+    app.put("/api/presence").token(ANA).json(play.clone()).await.assert_status(204);
+    assert!(User::find(ana.id).await?.unwrap().listening.is_none());
+
+    // Effacement explicite.
+    app.put("/api/status").token(ANA).json(json!({ "incognito": false })).await.assert_ok();
+    app.put("/api/presence").token(ANA).json(play).await.assert_status(204);
+    app.put("/api/presence").token(ANA).json(json!({ "playing": null })).await.assert_status(204);
+    assert!(User::find(ana.id).await?.unwrap().listening.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn friend_requests_are_accepted_refused_cancelled_and_removed(app: Application) -> laravel::Result<()> {
+    let ana = User::factory().create().await?;
+    let mut ben = User::factory().create().await?;
+    create!(ApiToken { user_id: ana.id, token: ApiTokens::hash(ANA) }).await?;
+    create!(ApiToken { user_id: ben.id, token: ApiTokens::hash(BEN) }).await?;
+    let mut ana = ana;
+    let (ah, bh) = (ana.ensure_handle().await?, ben.ensure_handle().await?);
+    let msg = json!({ "body": "salut" });
+
+    // Demande : pas pote tant qu'elle n'est pas acceptée.
+    app.post(&format!("/api/friends/{bh}")).token(ANA).await.assert_status(204);
+    app.post(&format!("/api/messages/{bh}")).token(ANA).json(msg.clone()).await.assert_not_found();
+    app.get("/api/friends").token(BEN).await.assert_json_count(0);
+    app.get("/api/friend-requests").token(BEN).await.assert_json_count(1).assert_json_path("0.incoming", true).assert_json_path("0.handle", ah.as_str());
+    app.get("/api/friend-requests").token(ANA).await.assert_json_path("0.incoming", false);
+
+    // Annulation par l'auteur.
+    app.delete(&format!("/api/friends/{bh}")).token(ANA).await.assert_status(204);
+    assert_eq!(Friendship::query().count().await?, 0);
+
+    // Refus par le destinataire.
+    app.post(&format!("/api/friends/{bh}")).token(ANA).await.assert_status(204);
+    app.delete(&format!("/api/friends/{ah}")).token(BEN).await.assert_status(204);
+    assert_eq!(Friendship::query().count().await?, 0);
+
+    // Acceptation puis messages et liste.
+    app.post(&format!("/api/friends/{bh}")).token(ANA).await.assert_status(204);
+    app.post(&format!("/api/friends/{ah}")).token(BEN).await.assert_status(204);
+    app.get("/api/friends").token(BEN).await.assert_json_count(1);
+    app.get("/api/friend-requests").token(BEN).await.assert_json_count(0);
+    app.post(&format!("/api/messages/{bh}")).token(ANA).json(msg).await.assert_created();
+
+    // Retrait.
+    app.delete(&format!("/api/friends/{bh}")).token(ANA).await.assert_status(204);
+    app.get("/api/friends").token(BEN).await.assert_json_count(0);
+
+    // Demandes croisées : la seconde accepte (une seule ligne).
+    app.post(&format!("/api/friends/{bh}")).token(ANA).await.assert_status(204);
+    app.post(&format!("/api/friends/{ah}")).token(BEN).await.assert_status(204);
+    assert_eq!(Friendship::query().count().await?, 1);
+    app.get("/api/friends").token(ANA).await.assert_json_count(1);
 
     Ok(())
 }

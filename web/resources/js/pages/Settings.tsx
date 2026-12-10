@@ -11,6 +11,7 @@ interface Props {
     server_url: string;
     handle: string;
     privacy: Privacy;
+    modes: { incognito: boolean; dnd: boolean };
 }
 
 type Visibility = 'public' | 'friends' | 'private';
@@ -39,7 +40,7 @@ const THEMES = [
     { id: 'shadcn', name: 'shadcn/ui', bg: '#09090b', fg: '#fafafa', accent: '#fafafa', radius: 6 },
 ];
 
-export default function Settings({ invitations, tokens, server_url, handle, privacy }: Props) {
+export default function Settings({ invitations, tokens, server_url, handle, privacy, modes }: Props) {
     const profile = useForm({ ...privacy, handle });
     const profileUrl = `${server_url}/u/${handle}`;
     const page = usePage();
@@ -125,6 +126,23 @@ export default function Settings({ invitations, tokens, server_url, handle, priv
                     <p className="note">
                         <Link href="/me">Photo, bio et shelves →</Link>
                     </p>
+                </section>
+                <section>
+                    <div className="sec-head">
+                        <span className="ico"><IconUsers /></span>
+                        <h2>Modes</h2>
+                    </div>
+                    {(
+                        [
+                            ['incognito', 'Incognito : mon écoute en direct n’est jamais partagée'],
+                            ['dnd', 'Ne pas déranger : personne ne peut m’écrire'],
+                        ] as const
+                    ).map(([key, label]) => (
+                        <label key={key} className="check">
+                            <input type="checkbox" checked={modes[key]} onChange={(e) => router.put('/status', { [key]: e.target.checked }, { preserveScroll: true })} />
+                            {label}
+                        </label>
+                    ))}
                 </section>
                 <section>
                     <div className="sec-head">

@@ -10,14 +10,10 @@ export async function refreshStatus() {
 }
 
 export async function refreshNowPlaying() {
-  if (!status.value?.connected) {
-    nowPlaying.value = null;
-    return;
-  }
   nowPlaying.value = await api.spotifyNowPlaying().catch(() => null);
 }
 
-/** Interroge Spotify toutes les 3 s tant que l'overlay est affiché. */
+/** Interroge Spotify (ou, à défaut, le lecteur du système) toutes les 3 s tant que l'overlay est affiché. */
 export function startPolling() {
   stopPolling();
   refreshNowPlaying();

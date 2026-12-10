@@ -50,6 +50,7 @@ export default function Layout({ title, extra, children }: { title: string; extr
                         {NAV.map((n) => (
                             <Link key={n.href} href={n.href} aria-current={active(n.href) ? 'page' : undefined}>
                                 {n.label}
+                                {n.href === '/friends' && Number(page.props.friend_requests) > 0 && <span className="badge accent">{String(page.props.friend_requests)}</span>}
                             </Link>
                         ))}
                     </nav>
