@@ -10,7 +10,10 @@ interface Props {
 
 export default function ConnectDesktop({ redirect_uri, state, name }: Props) {
     const form = useForm({ redirect_uri, state, name: name || 'Crate desktop', approve: true });
-    const answer = (approve: boolean) => form.transform((d) => ({ ...d, approve })).post('/connect/desktop');
+    const answer = (approve: boolean) => {
+        form.transform((d) => ({ ...d, approve }));
+        form.post('/connect/desktop');
+    };
 
     return (
         <div className="auth-wrap">
