@@ -24,6 +24,7 @@ export default function Chat({ handle, name, dnd }: { handle: string; name: stri
     const [text, setText] = useState('');
     const [error, setError] = useState<string | null>(null);
     const last = useRef(0);
+    const list = useRef<HTMLUListElement>(null);
 
     const load = useCallback(() => {
         fetch(`/messages/${handle}?after=${last.current}`, { headers: { Accept: 'application/json' } })
@@ -42,6 +43,10 @@ export default function Chat({ handle, name, dnd }: { handle: string; name: stri
         return () => clearInterval(timer);
     }, [load]);
 
+    useEffect(() => {
+        list.current?.scrollTo({ top: list.current.scrollHeight });
+    }, [messages.length]);
+
     function send(e: React.FormEvent) {
         e.preventDefault();
         if (!text.trim()) return;
@@ -58,35 +63,42 @@ export default function Chat({ handle, name, dnd }: { handle: string; name: stri
     }
 
     return (
-        <section className="cx cx-page chat" aria-label={`Discussion avec ${name}`}>
-            <h2>Discussion</h2>
-            <ul className="chat-list">
-                {messages.map((m) => (
-                    <li key={m.id} className={m.from_me ? 'me' : 'them'}>
-                        {m.recommendation && (
-                            <div className="chat-reco">
-                                {m.recommendation.cover_url && <img src={m.recommendation.cover_url} alt="" />}
-                                <span>
-                                    <small>À écouter</small>
-                                    <b>{m.recommendation.title}</b>
-                                    <span>{m.recommendation.artist}</span>
-                                    {m.recommendation.note && <q>{m.recommendation.note}</q>}
-                                </span>
-                            </div>
-                        )}
-                        {m.body && <p>{m.body}</p>}
-                    </li>
-                ))}
-            </ul>
-            {dnd ? (
-                <p className="soc-note">{name} ne souhaite pas être dérangé.</p>
-            ) : (
-                <form className="chat-form" onSubmit={send}>
-                    <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} placeholder="Écrire un message" aria-label="Message" />
-                    <button disabled={!text.trim()}>Envoyer</button>
-                </form>
-            )}
-            {error && <p className="soc-err" role="alert">{error}</p>}
+        <section className="cx cx-page chat-wrap" aria-label={`Discussion avec ${name}`}>
+            <div className="chat">
+                <header className="chat-head">
+                    <h2>Discussion</h2>
+                    <span>avec {name}</span>
+                </header>
+                <ul className="chat-list" ref={list}>
+                    {!messages.length && <li className="chat-empty">Pas encore de message. Dis bonjour ou recommande-lui un disque.</li>}
+                    {messages.map((m) => (
+                        <li key={m.id} className={m.from_me ? 'me' : 'them'}>
+                            {m.recommendation && (
+                                <div className="chat-reco">
+                                    {m.recommendation.cover_url && <img src={m.recommendation.cover_url} alt="" />}
+                                    <span>
+                                        <small>{m.from_me ? 'Tu as recommandé' : 'À écouter'}</small>
+                                        <b>{m.recommendation.title}</b>
+                                        <span>{m.recommendation.artist}</span>
+                                    </span>
+                                </div>
+                            )}
+                            {m.recommendation?.note && <q>{m.recommendation.note}</q>}
+                            {m.body && <p>{m.body}</p>}
+                            <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>
+                        </li>
+                    ))}
+                </ul>
+                {dnd ? (
+                    <p className="chat-dnd">{name} ne souhaite pas être dérangé.</p>
+                ) : (
+                    <form className="chat-form" onSubmit={send}>
+                        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} placeholder={`Écrire à ${name}…`} aria-label="Message" />
+                        <button disabled={!text.trim()}>Envoyer</button>
+                    </form>
+                )}
+                {error && <p className="soc-err chat-err" role="alert">{error}</p>}
+            </div>
         </section>
     );
 }

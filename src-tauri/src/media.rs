@@ -99,8 +99,8 @@ mod platform {
     use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager as Manager, GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status};
 
     fn read() -> Option<NowPlaying> {
-        let session = Manager::RequestAsync().ok()?.get().ok()?.GetCurrentSession().ok()?;
-        let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+        let session = Manager::RequestAsync().ok()?.join().ok()?.GetCurrentSession().ok()?;
+        let props = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
         let playing = session.GetPlaybackInfo().ok()?.PlaybackStatus().ok()? == Status::Playing;
         to_now_playing(playing, &[props.Artist().ok()?.to_string()], &props.Title().ok()?.to_string(), &props.AlbumTitle().ok()?.to_string(), 0, None)
     }

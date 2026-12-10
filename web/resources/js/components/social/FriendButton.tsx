@@ -8,14 +8,14 @@ export default function FriendButton({ handle, relation }: { handle: string; rel
     const add = () => router.post(url, {}, { preserveScroll: true });
     const drop = () => router.delete(url, { preserveScroll: true });
 
-    if (relation === 'friends') return <button type="button" onClick={drop}>Retirer des potes</button>;
-    if (relation === 'sent') return <button type="button" onClick={drop}>Demande envoyée (annuler)</button>;
+    if (relation === 'friends') return <button type="button" className="ghost sm" onClick={drop}>Retirer des potes</button>;
+    if (relation === 'sent') return <button type="button" className="ghost sm" onClick={drop}>Demande envoyée · annuler</button>;
     if (relation === 'received')
         return (
             <>
-                <button type="button" onClick={add}>Accepter</button>
-                <button type="button" onClick={drop}>Refuser</button>
+                <button type="button" className="sm" onClick={add}>Accepter</button>
+                <button type="button" className="ghost sm" onClick={drop}>Refuser</button>
             </>
         );
-    return <button type="button" onClick={add}>Ajouter en pote</button>;
+    return <button type="button" className="sm" onClick={add}>Ajouter en pote</button>;
 }

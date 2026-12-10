@@ -21,7 +21,7 @@ function since(iso: string) {
 }
 
 /** En-tête d'un profil : photo, bio, écoute en cours et shelves mises en avant. */
-export default function ProfileCard({ card }: { card: Card }) {
+export default function ProfileCard({ card, actions }: { card: Card; actions?: React.ReactNode }) {
     const live = card.listening && Date.now() - new Date(card.listening.played_at).getTime() < LIVE_MINUTES * 60000;
 
     return (
@@ -32,6 +32,7 @@ export default function ProfileCard({ card }: { card: Card }) {
                     <h1>{card.name}</h1>
                     {card.handle && <p className="pf-handle">@{card.handle}</p>}
                     {card.bio && <p className="pf-bio">{card.bio}</p>}
+                    {actions && <div className="pf-actions">{actions}</div>}
                 </div>
                 {card.live ? (
                     <div className="pf-now live">
