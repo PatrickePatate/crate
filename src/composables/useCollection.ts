@@ -14,6 +14,8 @@ const state = reactive({
 
 export function useCollection() {
   const count = computed(() => state.vinyls.length);
+  /** Collection ouverte, ou null pour toute la collection. */
+  const active = computed(() => state.collections.find((c) => c.id === state.filters.collection) ?? null);
 
   async function load() {
     state.loading = true;
@@ -79,5 +81,5 @@ export function useCollection() {
     return state.collections.find((c) => c.name === name.trim());
   }
 
-  return { state, count, load, setSearch, setSort, setFilter, add, update, remove, setCollections, createCollection };
+  return { state, count, active, load, setSearch, setSort, setFilter, add, update, remove, setCollections, createCollection };
 }

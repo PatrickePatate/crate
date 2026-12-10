@@ -4,7 +4,7 @@ import { coverSrc } from "../lib/cover";
 import { useCollection } from "../composables/useCollection";
 import { useSelection } from "../composables/useSelection";
 
-const { state } = useCollection();
+const { state, active } = useCollection();
 const { shown, currentId } = useSelection();
 
 const VISIBLE = 6;
@@ -20,14 +20,15 @@ const records = computed(() =>
 <template>
   <section class="panel">
     <header class="panel-head">
-      <span class="panel-title">Bac</span>
+      <span class="panel-title">{{ active ? active.name : "Toute la collection" }}</span>
       <span class="meta">
         <template v-if="state.filters.decade || state.filters.genre">{{ [state.filters.decade && `${state.filters.decade}s`, state.filters.genre].filter(Boolean).join(" · ") }} — </template>
         {{ state.vinyls.length ? `${index + 1} / ${state.vinyls.length}` : "Vide" }}
       </span>
     </header>
     <div v-if="!state.vinyls.length" class="empty">
-      Bac vide. Tape un artiste ou un album dans la palette pour chercher sur Discogs.
+      <template v-if="active">Rien dans « {{ active.name }} » pour l'instant. Ouvre un disque puis « Ranger dans une collection », ou reviens à « Toute la collection » dans la palette.</template>
+      <template v-else>Bac vide. Tape un artiste ou un album dans la palette pour chercher sur Discogs.</template>
     </div>
     <div v-else class="crate" aria-hidden="true">
       <div

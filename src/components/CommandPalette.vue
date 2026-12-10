@@ -52,7 +52,7 @@ const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spot
 const WALL_COLS = 4;
 const grp = (group: string, list: Item[]): Item[] => list.map((it) => ({ ...it, group }));
 
-const { state, load, add, update, remove, setSort, setFilter, setCollections, createCollection } = useCollection();
+const { state, active: activeCollection, load, add, update, remove, setSort, setFilter, setCollections, createCollection } = useCollection();
 const { currentId, focusedId, current } = useSelection();
 
 const query = ref("");
@@ -272,17 +272,13 @@ const sortAndFilters = computed<Item[]>(() => {
   const out: Item[] = (Object.keys(SORTS) as (keyof typeof SORTS)[])
     .filter((k) => k !== (f.sort ?? "added_at"))
     .map((k) => ({ id: `sort-${k}`, label: `Trier le bac par ${SORTS[k]}`, run: () => setSort(k) }));
-  const coll = state.collections.find((c) => c.id === f.collection);
-  if (f.decade != null || f.genre != null || coll) {
+  if (f.decade != null || f.genre != null) {
     out.unshift({
       id: "filter-clear",
       label: "Retirer les filtres",
-      hint: [coll?.name, f.decade && `années ${String(f.decade).slice(2)}`, f.genre].filter(Boolean).join(" · "),
-      run: () => setFilter({ decade: null, genre: null, collection: null }),
+      hint: [f.decade && `années ${String(f.decade).slice(2)}`, f.genre].filter(Boolean).join(" · "),
+      run: () => setFilter({ decade: null, genre: null }),
     });
-  }
-  for (const c of state.collections) {
-    if (c.id !== f.collection) out.push({ id: `coll-f-${c.id}`, label: `Ouvrir la collection : ${c.name}`, hint: `${c.count}`, keywords: "collection bac liste", run: () => setFilter({ collection: c.id }) });
   }
   for (const d of decades) {
     if (d !== f.decade) out.push({ id: `dec-${d}`, label: `Filtrer : années ${d}`, keywords: `decennie ${String(d).slice(2)}s`, run: () => setFilter({ decade: d }) });
@@ -291,6 +287,29 @@ const sortAndFilters = computed<Item[]>(() => {
     if (g !== f.genre) out.push({ id: `genre-${g}`, label: `Filtrer : ${g}`, keywords: "genre", run: () => setFilter({ genre: g }) });
   }
   return out;
+});
+
+/** Passer de toute la collection à une collection du serveur, et inversement. */
+const switchCollections = computed<Item[]>(() => {
+  if (!state.collections.length) return [];
+  const current = state.filters.collection ?? null;
+  const kind = (c: CollectionInfo) => (c.is_favorites ? "favoris" : c.kind === "physical" ? "bac" : "liste");
+  return [
+    {
+      id: "coll-all",
+      label: `${current === null ? "● " : ""}Toute la collection`,
+      hint: current === null ? `ouverte · ${state.all.length}` : `${state.all.length}`,
+      keywords: "collections retour tout",
+      run: () => setFilter({ collection: null }),
+    },
+    ...state.collections.map((c) => ({
+      id: `coll-open-${c.id}`,
+      label: `${c.id === current ? "● " : ""}${c.name}`,
+      hint: `${c.id === current ? "ouverte · " : ""}${kind(c)} · ${c.count}`,
+      keywords: "collection ouvrir",
+      run: () => setFilter({ collection: c.id }),
+    })),
+  ];
 });
 
 const recentPlays = ref<Play[]>([]);
@@ -521,7 +540,8 @@ const items = computed<Item[]>(() => {
     ...grp("Écoute", [...listening, ...sources]),
     ...grp("Disque", record),
     ...grp("Lecture", transport),
-    ...grp("Collection", [
+    ...grp("Collections", switchCollections.value),
+    ...grp(activeCollection.value ? `Dans « ${activeCollection.value.name} »` : "Collection", [
       { id: "wall", label: "Parcourir la collection", hint: `${state.vinyls.length} pochettes`, run: () => setMode("wall") },
       ...state.vinyls.map((x) => ({
         id: `vinyl-${x.id}`,

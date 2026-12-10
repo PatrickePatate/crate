@@ -11,8 +11,9 @@ import { useSelection } from "../composables/useSelection";
 import { coverSrc } from "../lib/cover";
 import { listen } from "@tauri-apps/api/event";
 
-const { state } = useCollection();
-const count = computed(() => state.all.length);
+const { state, active } = useCollection();
+const count = computed(() => (active.value ? state.vinyls.length : state.all.length));
+const activeKind = computed(() => (!active.value ? "" : active.value.is_favorites ? "Favoris" : active.value.kind === "physical" ? "Bac" : "Liste"));
 const { shown } = useSelection();
 // La pochette sélectionnée, très floutée, teinte l'ambiance de l'overlay.
 const tint = computed(() => coverSrc(shown.value?.cover_path ?? null));
@@ -90,16 +91,17 @@ onUnmounted(() => {
         <div class="row">
           <div v-if="theme !== 'telemetry'" class="label stack">
             <div class="big brand">Crate</div>
-            <div>ma collection de vinyles</div>
+            <div v-if="active">{{ activeKind }} « {{ active.name }} »</div>
+            <div v-else>ma collection de vinyles</div>
           </div>
           <div v-else class="label stack">
             <div>Crate / Collection</div>
             <div>de vinyles</div>
-            <div>Bac personnel — live</div>
+            <div>{{ active ? `${activeKind} / ${active.name}` : "Bac personnel — live" }}</div>
           </div>
           <div class="right">
             <div class="big count">{{ theme !== "telemetry" ? `${count} disque${count > 1 ? "s" : ""}` : `LP / ${String(count).padStart(3, "0")}` }}</div>
-            <span class="badge">En rotation</span>
+            <span class="badge">{{ active ? "Collection ouverte" : "En rotation" }}</span>
           </div>
         </div>
         <div class="hatch" />
