@@ -2,9 +2,10 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import '../../css/collection.css';
+import Collections, { assign, toggleIn } from '../components/collection/Collections';
 import Detail from '../components/collection/Detail';
 import Scanner from '../components/collection/Scanner';
-import type { Vinyl } from '../components/collection/types';
+import type { CollectionGroup, Vinyl } from '../components/collection/types';
 import { Cover, Icon } from '../components/collection/ui';
 import Layout from '../components/Layout';
 
@@ -25,10 +26,12 @@ const sorters: Record<Sort, (a: Vinyl, b: Vinyl) => number> = {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
-export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; discogs: boolean }) {
+export default function Collection({ vinyls, collections, discogs }: { vinyls: Vinyl[]; collections: CollectionGroup[]; discogs: boolean }) {
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<Sort>('added_at');
     const [genre, setGenre] = useState<string | null>(null);
+    const [coll, setColl] = useState<number | null>(null);
+    const [tag, setTag] = useState<string | null>(null);
     const [openId, setOpenId] = useState<number | null>(null);
     const [scanning, setScanning] = useState(false);
     const [view, setView] = useState<View>(() => (localStorage.getItem('crate-view') === 'list' ? 'list' : 'grid'));
@@ -50,9 +53,13 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
     const stats = useMemo(() => {
         const counts = new Map<string, number>();
         vinyls.forEach((v) => v.genres.forEach((g) => counts.set(g, (counts.get(g) ?? 0) + 1)));
+        const tagCounts = new Map<string, number>();
+        vinyls.forEach((v) => v.tags.forEach((t) => tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1)));
+        const tags = [...tagCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
         const genres = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
         return {
             genres,
+            tags,
             artists: new Set(vinyls.map((v) => v.artist.toLowerCase())).size,
             decades: new Set(vinyls.filter((v) => v.year).map((v) => Math.floor(v.year! / 10) * 10)).size,
         };
@@ -63,17 +70,22 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
         return vinyls
             .filter((v) => {
                 if (genre && !v.genres.includes(genre)) return false;
-                const hay = [v.artist, v.title, v.label, v.year, ...v.genres].join(' ').toLowerCase();
+                if (tag && !v.tags.includes(tag)) return false;
+                if (coll !== null && !v.collection_ids.includes(coll)) return false;
+                const hay = [v.artist, v.title, v.label, v.year, ...v.genres, ...v.tags, ...v.collection_ids.map((id) => collections.find((c) => c.id === id)?.name)].join(' ').toLowerCase();
                 return words.every((w) => hay.includes(w));
             })
             .sort(sorters[sort]);
-    }, [vinyls, query, sort, genre]);
+    }, [vinyls, query, sort, genre, tag, coll, collections]);
 
     const open = vinyls.find((v) => v.id === openId) ?? null;
-    const filtered = query.trim() !== '' || genre !== null;
+    const filtered = query.trim() !== '' || genre !== null || tag !== null || coll !== null;
+    const fav = collections.find((c) => c.is_favorites);
     const reset = () => {
         setQuery('');
         setGenre(null);
+        setTag(null);
+        setColl(null);
         search.current?.focus();
     };
     const scanBtn = discogs && (
@@ -113,7 +125,7 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
                                     value={query}
                                     onChange={(e) => setQuery(e.target.value)}
                                     onKeyDown={(e) => e.key === 'Escape' && query && setQuery('')}
-                                    placeholder="Artiste, titre, genre…"
+                                    placeholder="Artiste, titre, genre, tag…"
                                     aria-label="Rechercher dans la collection"
                                     aria-keyshortcuts="/"
                                     autoComplete="off"
@@ -145,6 +157,18 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
                                 </div>
                             </div>
 
+                            <Collections groups={collections} active={coll} total={vinyls.length} onSelect={setColl} />
+
+                            {stats.tags.length > 0 && (
+                                <div className="cx-chips" role="group" aria-label="Filtrer par tag">
+                                    {stats.tags.map(([t, n]) => (
+                                        <button key={t} type="button" aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)}>
+                                            #{t} <small>{n}</small>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+
                             {stats.genres.length > 1 && (
                                 <div className="cx-chips" role="group" aria-label="Filtrer par genre">
                                     {stats.genres.map(([g, n]) => (
@@ -173,7 +197,7 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
                     <div className="cx-empty">
                         <div className="cx-disc big" aria-hidden="true" />
                         <h3>Aucun disque ne correspond</h3>
-                        <p>Rien pour {query.trim() ? `« ${query.trim()} »` : ''}{query.trim() && genre ? ' en ' : ''}{genre ?? ''}.</p>
+                        <p>Rien pour {query.trim() ? `« ${query.trim()} »` : ''}{query.trim() && genre ? ' en ' : ''}{genre ?? ''}{tag ? ` #${tag}` : ''}.</p>
                         <button type="button" className="cx-btn primary" onClick={reset}>
                             Réinitialiser les filtres
                         </button>
@@ -188,7 +212,7 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
                         )}
                         <ul className={`cx-${view}`}>
                             {shown.map((v) => (
-                                <li key={v.id}>
+                                <li key={v.id} className="cx-li">
                                     <button type="button" className="cx-item" onClick={() => setOpenId(v.id)} aria-label={`${v.artist}, ${v.title}${v.year ? `, ${v.year}` : ''}`}>
                                         <span className="cx-sleeve">
                                             <span className="cx-disc" aria-hidden="true" />
@@ -201,6 +225,17 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
                                         <span className="cx-year">{v.year ?? ''}</span>
                                         {v.genres[0] && <span className="cx-genre">{v.genres[0]}</span>}
                                     </button>
+                                    {fav && (
+                                        <button
+                                            type="button"
+                                            className="cx-star"
+                                            aria-pressed={v.collection_ids.includes(fav.id)}
+                                            aria-label={v.collection_ids.includes(fav.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+                                            onClick={() => assign(v, toggleIn(v, collections, fav.id))}
+                                        >
+                                            ★
+                                        </button>
+                                    )}
                                 </li>
                             ))}
                         </ul>
@@ -212,7 +247,7 @@ export default function Collection({ vinyls, discogs }: { vinyls: Vinyl[]; disco
                         <Icon.scan /> Scanner
                     </button>
                 )}
-                {open && <Detail key={open.id} vinyl={open} onClose={() => setOpenId(null)} />}
+                {open && <Detail key={open.id} vinyl={open} collections={collections} onClose={() => setOpenId(null)} />}
                 {scanning && <Scanner owned={vinyls} onClose={() => setScanning(false)} />}
             </div>
         </Layout>

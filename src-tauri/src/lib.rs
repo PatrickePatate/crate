@@ -20,6 +20,8 @@ use tauri_plugin_global_shortcut::ShortcutState;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -74,9 +76,12 @@ pub fn run() {
                 eprintln!("{e}");
             }
 
+            let playing = MenuItem::with_id(app, "playing", "Rien en lecture", false, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
                 &[
+                    &playing,
+                    &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, "open", "Ouvrir Crate", true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, "quit", "Quitter Crate", true, None::<&str>)?,
@@ -104,6 +109,7 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            spawn_tray_now_playing(app.handle().clone(), playing);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -130,6 +136,8 @@ pub fn run() {
             commands::spotify_status,
             commands::set_spotify_client_id,
             commands::server_theme,
+            commands::recent_plays,
+            commands::vinyl_plays,
             commands::set_server_theme,
             commands::spotify_connect,
             commands::spotify_disconnect,
@@ -140,4 +148,28 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Keeps the tray menu's first line and tooltip in sync with Spotify, even while the overlay is hidden.
+fn spawn_tray_now_playing(app: tauri::AppHandle, item: MenuItem<tauri::Wry>) {
+    tauri::async_runtime::spawn(async move {
+        let mut last = String::new();
+        loop {
+            let np = commands::spotify_now_playing(app.state::<commands::AppState>()).await.ok().flatten();
+            let line = match &np {
+                Some(n) if n.is_playing => format!("▶ {} — {}", n.artist, n.track),
+                Some(n) => format!("⏸ {} — {}", n.artist, n.track),
+                None => "Rien en lecture".to_string(),
+            };
+            if line != last {
+                let _ = item.set_text(&line);
+                if let Some(tray) = app.tray_by_id("crate") {
+                    let tip = if np.is_some() { format!("Crate · {line}") } else { "Crate".to_string() };
+                    let _ = tray.set_tooltip(Some(tip));
+                }
+                last = line;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        }
+    });
 }

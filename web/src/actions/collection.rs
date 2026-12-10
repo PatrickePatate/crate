@@ -1,7 +1,7 @@
 use base64::Engine;
 use laravel::db::Json;
 
-use crate::models::{DiscogsRelease, User, Vinyl};
+use crate::models::{Collection, DiscogsRelease, User, Vinyl, VinylView};
 use crate::support::covers;
 use serde_json::Value;
 
@@ -16,7 +16,7 @@ pub async fn list(user: &User, filters: &VinylFilters) -> laravel::Result<Vec<Vi
         .await?
         .into_iter()
         .filter(|v| {
-            search.as_ref().is_none_or(|s| v.artist.to_lowercase().contains(s) || v.title.to_lowercase().contains(s))
+            search.as_ref().is_none_or(|s| v.artist.to_lowercase().contains(s) || v.title.to_lowercase().contains(s) || v.tags.0.iter().any(|t| t.to_lowercase().contains(s)))
                 && filters.artist.as_ref().is_none_or(|a| &v.artist == a)
                 && filters.decade.is_none_or(|d| v.year.is_some_and(|y| y / 10 * 10 == d))
                 && filters.genre.as_ref().is_none_or(|g| v.genres.0.contains(g))
@@ -32,7 +32,28 @@ pub async fn list(user: &User, filters: &VinylFilters) -> laravel::Result<Vec<Vi
     Ok(vinyls)
 }
 
+/// Discogs details the shared desktop record does not carry.
+#[derive(Default)]
+pub struct Extras {
+    pub master_id: Option<i64>,
+    pub country: Option<String>,
+}
+
+/// `list` plus the collections each record sits in, in the shape the pages and the API return.
+pub async fn listing(user: &User, filters: &VinylFilters) -> laravel::Result<Vec<VinylView>> {
+    let mut members = Collection::memberships(user).await?;
+    Ok(list(user, filters).await?.iter().map(|v| v.full(members.remove(&v.id).unwrap_or_default())).collect())
+}
+
+pub async fn full(user: &User, vinyl: &Vinyl) -> laravel::Result<VinylView> {
+    Ok(vinyl.full(Collection::memberships(user).await?.remove(&vinyl.id).unwrap_or_default()))
+}
+
 pub async fn add(user: &User, record: NewVinylRecord, cover_url: Option<String>, cover_base64: Option<String>) -> laravel::Result<Vinyl> {
+    add_with(user, record, Extras::default(), cover_url, cover_base64).await
+}
+
+pub async fn add_with(user: &User, record: NewVinylRecord, extras: Extras, cover_url: Option<String>, cover_base64: Option<String>) -> laravel::Result<Vinyl> {
     let taken = Vinyl::owned_by(user).filter(Vinyl::discogs_id.eq(record.discogs_id)).exists().await?;
     laravel::abort_if(taken, 409)?;
 
@@ -62,7 +83,11 @@ pub async fn add(user: &User, record: NewVinylRecord, cover_url: Option<String>,
         .purchase_date(record.purchase_date)
         .condition(record.condition)
         .notes(record.notes)
+        .master_id(extras.master_id)
+        .country(extras.country)
         .await?;
+
+    crate::actions::wishes::fulfil(user, vinyl.discogs_id).await?;
 
     Ok(vinyl)
 }
@@ -82,7 +107,8 @@ pub async fn add_release(user: &User, release: DiscogsRelease) -> laravel::Resul
         notes: None,
     };
 
-    add(user, record, release.cover_image, None).await
+    let extras = Extras { master_id: release.master_id, country: release.country };
+    add_with(user, record, extras, release.cover_image, None).await
 }
 
 /// An absent field stays untouched; null or an empty string clears it.
@@ -112,9 +138,29 @@ pub async fn update(vinyl: &mut Vinyl, changes: &serde_json::Map<String, Value>)
     if let Some(v) = text("notes") {
         update = update.notes(v);
     }
+    if let Some(v) = changes.get("tags") {
+        update = update.tags(Json(clean_tags(v)));
+    }
     update.await?;
 
     Ok(())
+}
+
+/// Accepts a JSON array or a comma separated string; trims, drops empties and duplicates (case-insensitive), caps size.
+pub fn clean_tags(value: &Value) -> Vec<String> {
+    let raw: Vec<String> = match value {
+        Value::Array(items) => items.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        Value::String(s) => s.split(',').map(str::to_owned).collect(),
+        _ => vec![],
+    };
+    let mut tags: Vec<String> = vec![];
+    for tag in raw.iter().map(|t| t.trim().chars().take(40).collect::<String>()).filter(|t| !t.is_empty()) {
+        if !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+            tags.push(tag);
+        }
+    }
+    tags.truncate(20);
+    tags
 }
 
 pub async fn remove(vinyl: Vinyl) -> laravel::Result<()> {

@@ -1,0 +1,29 @@
+/* Public profile, friends, wishlist. Tokens come from the theme. */
+.soc-li { position: relative; }
+.cx.cx .soc-wish {
+  position: absolute; top: 6px; right: 6px; z-index: 2; width: 36px; height: 36px; display: grid; place-items: center; padding: 0;
+  border-radius: 999px; border: 1px solid var(--c-line); background: color-mix(in srgb, var(--c-bg) 80%, transparent); color: var(--c-text); backdrop-filter: blur(6px);
+}
+.cx.cx .soc-wish[aria-pressed=true] { background: var(--c-accent); color: var(--c-ink); border-color: transparent; }
+.cx.cx .soc-wish svg { width: 18px; height: 18px; }
+.soc-note { margin: 12px 0; padding: 10px 12px; border-radius: var(--radius-sm, 6px); background: var(--accent-soft); color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
+.soc-note a { color: var(--accent); }
+.soc-mark { position: absolute; left: 6px; top: 6px; z-index: 2; }
+.soc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3, 12px); flex-wrap: wrap; }
+.soc-head h1 { font-size: var(--fs-xl); overflow-wrap: anywhere; }
+.soc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
+.soc-list > li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 0; }
+.soc-list .grow { flex: 1; min-width: 0; display: grid; gap: 2px; color: inherit; text-decoration: none; }
+.soc-list .grow b, .soc-list .grow span { overflow-wrap: anywhere; }
+.soc-list .grow span { color: var(--muted); font-size: var(--fs-sm); }
+.soc-list .thumb { width: 56px; height: 56px; flex: none; }
+.soc-list .thumb .cx-cover { width: 56px; height: 56px; }
+.soc-add { display: grid; gap: var(--s-3); margin-bottom: var(--s-4); }
+.soc-add ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.soc-add li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+.soc-add li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.soc-add img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; flex: none; background: var(--surface-2); }
+.soc-empty { color: var(--muted); text-align: center; padding: var(--s-6) var(--s-4); }
+.soc-form { display: grid; gap: var(--s-3); }
+.soc-form label.check { display: flex; align-items: center; gap: var(--s-2); }
+.soc-err { color: var(--danger); font-size: var(--fs-sm); margin: 0; }

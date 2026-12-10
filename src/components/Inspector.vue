@@ -2,8 +2,19 @@
 import { coverSrc } from "../lib/cover";
 import { useSelection } from "../composables/useSelection";
 import { theme } from "../composables/useTheme";
+import { ref, watch } from "vue";
+import { playSummary } from "../composables/usePlays";
 
 const { shown, currentId } = useSelection();
+const plays = ref<string | null>(null);
+watch(
+  () => shown.value?.id,
+  async (id) => {
+    plays.value = null;
+    if (id) plays.value = await playSummary(id);
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -25,6 +36,7 @@ const { shown, currentId } = useSelection();
     <div class="field"><span>Genre</span><span>{{ shown.genres.join(", ") || "—" }}</span></div>
     <div class="field"><span>Acheté</span><span>{{ shown.purchase_date ?? "—" }}</span></div>
     <div class="field"><span>Ajouté</span><span>{{ shown.added_at.slice(0, 10) }}</span></div>
+    <div v-if="plays" class="field"><span>Écoutes</span><span>{{ plays }}</span></div>
     <div class="field"><span>Spotify</span><span>{{ shown.spotify_album_id ? "album associé" : "—" }}</span></div>
     <template v-if="shown.tracklist.length">
       <div class="hatch thin" />

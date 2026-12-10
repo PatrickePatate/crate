@@ -80,6 +80,18 @@ impl DiscogsClient {
         Ok(map_collection_page(&v))
     }
 
+    /// Prix suggérés par état (nécessite un compte vendeur) : (bas, médian, devise).
+    pub async fn price_suggestions(&self, id: i64) -> Result<Option<(f64, f64, String)>, String> {
+        let v = self.get(&format!("/marketplace/price_suggestions/{id}"), &[]).await?;
+        Ok(map_price_suggestions(&v))
+    }
+
+    /// Repli : le prix le plus bas actuellement en vente : (prix, devise).
+    pub async fn lowest_price(&self, id: i64) -> Result<Option<(f64, String)>, String> {
+        let v = self.get(&format!("/marketplace/stats/{id}"), &[]).await?;
+        Ok(map_lowest_price(&v))
+    }
+
     pub async fn release(&self, id: i64) -> Result<DiscogsRelease, String> {
         let v = self.get(&format!("/releases/{id}"), &[]).await?;
         map_release(&v)
@@ -131,6 +143,7 @@ pub fn map_search_results(v: &serde_json::Value) -> Vec<DiscogsSearchResult> {
                 thumb,
                 cover_image,
                 format,
+                master_id: item.get("master_id").and_then(|m| m.as_i64()).filter(|m| *m > 0),
             })
         })
         .collect()
@@ -143,6 +156,23 @@ pub fn map_collection_page(v: &serde_json::Value) -> (Vec<i64>, u32) {
         .unwrap_or_default();
     let pages = v["pagination"]["pages"].as_u64().unwrap_or(1).max(1) as u32;
     (ids, pages)
+}
+
+/// Les valeurs par état (« Very Good (VG) » → {currency, value}) : on garde le plus bas et le médian.
+pub fn map_price_suggestions(v: &serde_json::Value) -> Option<(f64, f64, String)> {
+    let mut values: Vec<f64> = v.as_object()?.values().filter_map(|p| p["value"].as_f64()).collect();
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(|a, b| a.total_cmp(b));
+    let median = if values.len() % 2 == 1 { values[values.len() / 2] } else { (values[values.len() / 2 - 1] + values[values.len() / 2]) / 2.0 };
+    let currency = v.as_object()?.values().find_map(|p| p["currency"].as_str()).unwrap_or("USD").to_string();
+    Some((values[0], median, currency))
+}
+
+pub fn map_lowest_price(v: &serde_json::Value) -> Option<(f64, String)> {
+    let value = v["lowest_price"]["value"].as_f64()?;
+    Some((value, v["lowest_price"]["currency"].as_str().unwrap_or("USD").to_string()))
 }
 
 pub fn map_release(v: &serde_json::Value) -> Result<DiscogsRelease, String> {
@@ -216,6 +246,8 @@ pub fn map_release(v: &serde_json::Value) -> Result<DiscogsRelease, String> {
         genres,
         cover_image,
         tracklist,
+        master_id: v.get("master_id").and_then(|m| m.as_i64()).filter(|m| *m > 0),
+        country: v.get("country").and_then(|c| c.as_str()).filter(|c| !c.is_empty()).map(String::from),
     })
 }
 
@@ -270,6 +302,27 @@ mod tests {
         });
         assert_eq!(map_collection_page(&v), (vec![1, 2], 3));
         assert_eq!(map_collection_page(&serde_json::json!({})), (vec![], 1));
+    }
+
+    #[test]
+    fn price_mapping() {
+        let v = serde_json::json!({"Good (G)": {"currency": "EUR", "value": 10.0}, "Mint (M)": {"currency": "EUR", "value": 40.0}, "Very Good (VG)": {"currency": "EUR", "value": 20.0}});
+        assert_eq!(map_price_suggestions(&v), Some((10.0, 20.0, "EUR".into())));
+        assert_eq!(map_price_suggestions(&serde_json::json!({})), None);
+        assert_eq!(map_lowest_price(&serde_json::json!({"lowest_price": {"currency": "USD", "value": 7.5}})), Some((7.5, "USD".into())));
+        assert_eq!(map_lowest_price(&serde_json::json!({"lowest_price": null, "num_for_sale": 0})), None);
+    }
+
+    #[test]
+    fn master_id_is_read_and_zero_means_none() {
+        let mut v: serde_json::Value = serde_json::from_str(RELEASE_FIXTURE).unwrap();
+        assert_eq!(map_release(&v).unwrap().master_id, None);
+        v["master_id"] = serde_json::json!(555);
+        v["country"] = serde_json::json!("US");
+        let r = map_release(&v).unwrap();
+        assert_eq!((r.master_id, r.country.as_deref()), (Some(555), Some("US")));
+        v["master_id"] = serde_json::json!(0);
+        assert_eq!(map_release(&v).unwrap().master_id, None);
     }
 
     #[test]

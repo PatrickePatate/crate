@@ -18,6 +18,33 @@ export interface Vinyl {
     condition: string | null;
     notes: string | null;
     added_at: string;
+    master_id: number | null;
+    country: string | null;
+    tags: string[];
+    price_low: number | null;
+    price_median: number | null;
+    price_currency: string | null;
+    priced_at: string | null;
+    collection_ids: number[];
+}
+
+export interface CollectionGroup {
+    id: number;
+    name: string;
+    kind: 'physical' | 'list';
+    is_favorites: boolean;
+    count: number;
+}
+
+export type Owned = 'exact' | 'variant' | null;
+
+export function money(n: number | null, currency: string | null) {
+    if (n === null) return '';
+    try {
+        return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: currency ?? 'EUR' }).format(n);
+    } catch {
+        return `${n.toFixed(2)} ${currency ?? ''}`.trim();
+    }
 }
 
 export interface Release {
@@ -29,6 +56,8 @@ export interface Release {
     genres: string[];
     cover_image: string | null;
     tracklist: Track[];
+    master_id: number | null;
+    owned: Owned;
 }
 
 export interface SearchResult {
@@ -37,4 +66,5 @@ export interface SearchResult {
     year: number | null;
     thumb: string | null;
     format: string;
+    owned: Owned;
 }

@@ -4,7 +4,9 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LINK_SOURCES } from "../lib/sources";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, type DiscogsSearchResult, type Settings, type SpotifyAlbum } from "../lib/api";
+import { api, type DiscogsSearchResult, type Play, type Settings, type SpotifyAlbum } from "../lib/api";
+import { ago } from "../composables/usePlays";
+import { checkForUpdate, installUpdate, pending as pendingUpdate } from "../composables/useUpdater";
 import { useCollection } from "../composables/useCollection";
 import StatsView from "./StatsView.vue";
 import { coverSrc } from "../lib/cover";
@@ -32,7 +34,7 @@ interface Item {
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -46,7 +48,7 @@ const FIELDS: Record<Field, string> = {
 };
 const field = ref<Field>("notes");
 
-const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall", "preview"];
+const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall", "preview", "plays", "update"];
 const WALL_COLS = 4;
 const grp = (group: string, list: Item[]): Item[] => list.map((it) => ({ ...it, group }));
 
@@ -254,9 +256,46 @@ const sortAndFilters = computed<Item[]>(() => {
   return out;
 });
 
+const recentPlays = ref<Play[]>([]);
+
+function showPlays() {
+  setMode("plays");
+  recentPlays.value = [];
+  attempt("Chargement des écoutes…", async () => {
+    recentPlays.value = await api.recentPlays(30);
+  });
+}
+
+let updatePrompted = false;
+
+/** Cherche une mise à jour ; `quiet` : pas de message quand tout est à jour (démarrage). */
+function searchUpdate(quiet: boolean) {
+  const run = async () => {
+    const u = await checkForUpdate();
+    if (u) setMode("update");
+    else if (!quiet) error.value = "Crate est à jour.";
+  };
+  if (quiet) run().catch(() => {});
+  else attempt("Recherche de mises à jour…", run);
+}
+
 const items = computed<Item[]>(() => {
   const v = current.value;
   switch (mode.value) {
+    case "plays":
+      return recentPlays.value.flatMap((p) => {
+        const x = state.all.find((a) => a.id === p.vinyl_id);
+        return x
+          ? [{ id: `play-${p.id}`, label: `${x.artist} — ${x.title}`, hint: ago(p.played_at), vinylId: x.id, run: () => { currentId.value = x.id; setMode("commands"); } }]
+          : [];
+      });
+    case "update": {
+      const u = pendingUpdate.value;
+      return [
+        { id: "up-yes", label: `Installer Crate ${u?.version} et redémarrer`, hint: "⏎", run: () => attempt("Téléchargement de la mise à jour…", installUpdate) },
+        { id: "up-no", label: "Plus tard", run: () => setMode("commands") },
+      ];
+    }
     case "discogs":
       return discogsResults.value.map((r) => ({
         id: `discogs-${r.id}`,
@@ -418,6 +457,7 @@ const items = computed<Item[]>(() => {
           query.value = "";
         },
       })),
+      { id: "plays", label: "Écoutes récentes", keywords: "historique", run: showPlays },
       { id: "stats", label: "Statistiques de la collection", hint: `${state.all.length} disques`, run: () => setMode("stats") },
     ]),
     ...grp("Bac", sortAndFilters.value),
@@ -453,6 +493,7 @@ const items = computed<Item[]>(() => {
           }),
       },
       ...spotifySettings,
+      { id: "update", label: "Mettre à jour", hint: pendingUpdate.value ? `${pendingUpdate.value.version} disponible` : undefined, run: () => searchUpdate(false) },
       { id: "server", label: "Réglages : serveur Crate", hint: serverUrl.value ?? "collection locale", run: () => setMode("server") },
       ...(serverUrl.value
         ? [
@@ -535,6 +576,8 @@ const panelTitle = computed(
       preview: "Discogs / Aperçu",
       server: "Réglages / Serveur",
       shortcut: "Réglages / Raccourci",
+      plays: "Écoutes récentes",
+      update: "Mise à jour",
     })[mode.value],
 );
 
@@ -658,10 +701,15 @@ function reset() {
   load();
   refreshSettings();
   refreshStatus().then(startPolling);
+  if (pendingUpdate.value && !updatePrompted) {
+    updatePrompted = true;
+    setMode("update");
+  }
 }
 
 onMounted(() => {
   reset();
+  searchUpdate(true);
   listen("palette-shown", reset);
   listen("overlay-hidden", stopPolling);
   // L'overlay se cache dès qu'une autre fenêtre prend le focus.

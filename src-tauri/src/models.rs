@@ -90,6 +90,8 @@ pub struct DiscogsSearchResult {
     pub thumb: Option<String>,
     pub cover_image: Option<String>,
     pub format: String,
+    #[serde(default)]
+    pub master_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,4 +104,8 @@ pub struct DiscogsRelease {
     pub genres: Vec<String>,
     pub cover_image: Option<String>,
     pub tracklist: Vec<Track>,
+    #[serde(default)]
+    pub master_id: Option<i64>,
+    #[serde(default)]
+    pub country: Option<String>,
 }

@@ -1,16 +1,20 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
+import { assign, toggleIn } from './Collections';
 import { Cover, Facts, Icon, Sheet, Tracks, closeDialog } from './ui';
-import type { Vinyl } from './types';
+import { type CollectionGroup, type Vinyl, money } from './types';
+import Owners from './Owners';
+import Plays from './Plays';
 
 const CONDITIONS = ['M', 'NM', 'VG+', 'VG', 'G+', 'G', 'F', 'P'];
 
-export default function Detail({ vinyl: v, onClose }: { vinyl: Vinyl; onClose: () => void }) {
+export default function Detail({ vinyl: v, collections, onClose }: { vinyl: Vinyl; collections: CollectionGroup[]; onClose: () => void }) {
     const [editing, setEditing] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [form, setForm] = useState({ condition: v.condition ?? '', purchase_date: v.purchase_date ?? '', notes: v.notes ?? '' });
+    const [form, setForm] = useState({ condition: v.condition ?? '', purchase_date: v.purchase_date ?? '', notes: v.notes ?? '', tags: v.tags.join(', ') });
+    const fav = collections.find((c) => c.is_favorites);
     const done = (el: HTMLElement | null) => closeDialog(el);
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
@@ -42,6 +46,13 @@ export default function Detail({ vinyl: v, onClose }: { vinyl: Vinyl; onClose: (
                 <div className="cx-detail-body">
                     <p className="cx-artist">{v.artist}</p>
                     <h2 className="cx-title">{v.title}</h2>
+                    <Owners vinylId={v.id} />
+                    <Plays vinylId={v.id} />
+                    {fav && (
+                        <button type="button" className="cx-heart" aria-pressed={v.collection_ids.includes(fav.id)} onClick={() => assign(v, toggleIn(v, collections, fav.id))}>
+                            {v.collection_ids.includes(fav.id) ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}
+                        </button>
+                    )}
                     {v.genres.length > 0 && (
                         <p className="cx-tags">
                             {v.genres.map((g) => (
@@ -74,6 +85,10 @@ export default function Detail({ vinyl: v, onClose }: { vinyl: Vinyl; onClose: (
                                 <input type="date" value={form.purchase_date} onChange={(e) => setForm({ ...form, purchase_date: e.target.value })} />
                             </label>
                             <label>
+                                Tags (séparés par des virgules)
+                                <input value={form.tags} maxLength={400} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="soirée, rare, à écouter" />
+                            </label>
+                            <label>
                                 Notes
                                 <textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
                             </label>
@@ -95,8 +110,22 @@ export default function Detail({ vinyl: v, onClose }: { vinyl: Vinyl; onClose: (
                                     ['État', v.condition],
                                     ['Acheté le', v.purchase_date],
                                     ['Notes', v.notes],
+                                    ['Pays', v.country],
+                                    ['Tags', v.tags.map((t) => `#${t}`).join(' ')],
+                                    ['Prix estimé', v.price_low === null ? null : `${money(v.price_low, v.price_currency)}${v.price_median !== null && v.price_median !== v.price_low ? ` à ${money(v.price_median, v.price_currency)}` : ''}`],
                                 ]}
                             />
+                            <section aria-label="Collections">
+                                <h3 className="cx-sub">Collections</h3>
+                                <div className="cx-chips wrap" role="group" aria-label="Collections du disque">
+                                    {collections.filter((c) => !c.is_favorites).map((c) => (
+                                        <button key={c.id} type="button" aria-pressed={v.collection_ids.includes(c.id)} onClick={() => assign(v, toggleIn(v, collections, c.id))}>
+                                            {c.kind === 'physical' ? '▥ ' : ''}{c.name}
+                                        </button>
+                                    ))}
+                                    {collections.length < 2 && <small>Crée une collection depuis la liste.</small>}
+                                </div>
+                            </section>
                             <div className="cx-actions">
                                 <button type="button" className="cx-btn primary" onClick={() => setEditing(true)}>
                                     Modifier

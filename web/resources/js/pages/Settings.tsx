@@ -1,12 +1,16 @@
-import { Form, router, usePage } from '@inertiajs/react';
+import { Form, router, useForm, usePage } from '@inertiajs/react';
 
+import ImportCard from '../components/collection/ImportCard';
 import Layout from '../components/Layout';
-import { CopyButton, IconKey, IconMail, IconPalette } from '../components/ui';
+import '../../css/social.css';
+import { CopyButton, IconKey, IconMail, IconPalette, IconUsers } from '../components/ui';
 
 interface Props {
     invitations: { url: string; accepted: boolean }[];
     has_token: boolean;
     server_url: string;
+    handle: string;
+    public: boolean;
 }
 
 const THEMES = [
@@ -15,7 +19,9 @@ const THEMES = [
     { id: 'shadcn', name: 'shadcn/ui', bg: '#09090b', fg: '#fafafa', accent: '#fafafa', radius: 6 },
 ];
 
-export default function Settings({ invitations, has_token, server_url }: Props) {
+export default function Settings({ invitations, has_token, server_url, handle, public: isPublic }: Props) {
+    const profile = useForm({ public: isPublic, handle });
+    const profileUrl = `${server_url}/u/${handle}`;
     const page = usePage();
     const { api_token } = page.flash;
     const theme = String(page.props.theme ?? 'jazz');
@@ -51,6 +57,35 @@ export default function Settings({ invitations, has_token, server_url }: Props) 
                             </button>
                         ))}
                     </div>
+                </section>
+                <section>
+                    <div className="sec-head">
+                        <span className="ico"><IconUsers /></span>
+                        <h2>Profil public</h2>
+                    </div>
+                    <p className="note">Un lien en lecture seule vers ta collection, visible sans compte. Tes potes du serveur voient ta collection quoi qu’il arrive.</p>
+                    <form
+                        className="soc-form"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            profile.put('/public-profile', { preserveScroll: true });
+                        }}
+                    >
+                        <label className="check">
+                            <input type="checkbox" checked={profile.data.public} onChange={(e) => profile.setData('public', e.target.checked)} />
+                            Rendre ma collection publique
+                        </label>
+                        <label>
+                            Identifiant
+                            <input value={profile.data.handle} onChange={(e) => profile.setData('handle', e.target.value)} aria-invalid={!!profile.errors.handle} autoComplete="off" autoCapitalize="none" />
+                        </label>
+                        {profile.errors.handle && <p className="soc-err" role="alert">{profile.errors.handle}</p>}
+                        <div className="copyrow">
+                            <code>{profileUrl}</code>
+                            <CopyButton text={profileUrl} />
+                        </div>
+                        <button disabled={profile.processing}>Enregistrer</button>
+                    </form>
                 </section>
                 <section>
                     <div className="sec-head">
@@ -104,6 +139,7 @@ export default function Settings({ invitations, has_token, server_url }: Props) 
                         </ul>
                     )}
                 </section>
+                <ImportCard />
             </div>
         </Layout>
     );

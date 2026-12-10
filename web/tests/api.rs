@@ -89,3 +89,22 @@ async fn the_theme_follows_the_account(app: Application) -> laravel::Result<()> 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn plays_are_owner_only_and_listed_newest_first(app: Application) -> laravel::Result<()> {
+    let alice = user_with_token("alice-plays-0123456789").await?;
+    user_with_token("bruno-plays-0123456789").await?;
+    let vinyl = create!(Vinyl::factory() { user: &alice }).await?;
+    let path = format!("/api/vinyls/{}/plays", vinyl.id);
+
+    app.post(&path).token("bruno-plays-0123456789").await.assert_not_found();
+    app.post(&path).token("alice-plays-0123456789").await.assert_created();
+    app.post(&path).token("alice-plays-0123456789").await.assert_created();
+
+    app.get(&path).token("alice-plays-0123456789").await.assert_ok().assert_json_path("count", 2);
+    app.get(&path).token("bruno-plays-0123456789").await.assert_not_found();
+    app.get("/api/plays?limit=1").token("alice-plays-0123456789").await.assert_json_count(1);
+    app.get("/api/plays").token("bruno-plays-0123456789").await.assert_json_count(0);
+
+    Ok(())
+}

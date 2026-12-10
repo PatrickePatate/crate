@@ -107,6 +107,19 @@ impl Remote {
         let body = json!({ "album_id": album_id });
         Ok(self.send(http, Method::PUT, &format!("/vinyls/{id}/spotify"), None, Some(body)).await?.map(|v| self.absolute(v)))
     }
+
+    /// Écoute lancée : le serveur l'ajoute à l'historique.
+    pub async fn record_play(&self, http: &Client, id: i64) -> Result<(), String> {
+        self.send::<Value>(http, Method::POST, &format!("/vinyls/{id}/plays"), None, Some(json!({}))).await.map(|_| ())
+    }
+
+    pub async fn recent_plays(&self, http: &Client, limit: u32) -> Result<Vec<Value>, String> {
+        Ok(self.send(http, Method::GET, &format!("/plays?limit={limit}"), None, None).await?.unwrap_or_default())
+    }
+
+    pub async fn vinyl_plays(&self, http: &Client, id: i64) -> Result<Option<Value>, String> {
+        self.send(http, Method::GET, &format!("/vinyls/{id}/plays"), None, None).await
+    }
 }
 
 #[cfg(test)]

@@ -219,6 +219,9 @@ export default function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: (
                     </div>
                     <div className="cx-scan-foot">
                         {note && <p className="cx-note">{note}</p>}
+                        {!isOwned && release.owned === 'variant' && (
+                            <p className="cx-note">Tu as déjà une autre édition de cet album.</p>
+                        )}
                         {isOwned ? (
                             <p className="cx-owned">
                                 <Icon.check /> Déjà dans ta collection
@@ -297,7 +300,8 @@ export default function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: (
                     {results.length > 0 && (
                         <ul className="cx-results" aria-label="Pressages trouvés">
                             {results.map((r) => {
-                                const has = owned.some((v) => v.discogs_id === r.id);
+                                const has = r.owned === 'exact' || owned.some((v) => v.discogs_id === r.id);
+                                const variant = !has && r.owned === 'variant';
                                 return (
                                     <li key={r.id}>
                                         <button type="button" onClick={() => void preview(r.id)}>
@@ -308,7 +312,8 @@ export default function Scanner({ owned, onClose }: { owned: Vinyl[]; onClose: (
                                                 <b>{r.title}</b>
                                                 <small>{[r.year, r.format].filter(Boolean).join(' · ')}</small>
                                             </span>
-                                            {has && <span className="cx-badge">Dans la collection</span>}
+                                            {has && <span className="cx-badge">Déjà dans ta collection</span>}
+                                            {variant && <span className="cx-badge">Autre édition possédée</span>}
                                         </button>
                                     </li>
                                 );

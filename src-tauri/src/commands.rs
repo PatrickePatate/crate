@@ -472,6 +472,13 @@ pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32
             other?;
         }
     }
+    // Historique d'écoute : sans serveur ou hors ligne, on ignore l'erreur.
+    if let Ok(Some(remote)) = remote_of(&state) {
+        let http = state.http.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = remote.record_play(&http, id).await;
+        });
+    }
     Ok(v)
 }
 
@@ -621,4 +628,18 @@ pub async fn set_server_theme(state: State<'_, AppState>, theme: String) -> Resu
         Some(remote) => remote.set_theme(&state.http, &theme).await,
         None => Ok(()),
     }
+}
+
+/// Dernières écoutes du compte (vide hors connexion au serveur).
+#[tauri::command]
+pub async fn recent_plays(state: State<'_, AppState>, limit: u32) -> Result<Vec<serde_json::Value>, String> {
+    let Some(remote) = remote_of(&state)? else { return Ok(vec![]) };
+    remote.recent_plays(&state.http, limit).await
+}
+
+/// `{ count, last_played_at, recent }` pour un disque (None hors connexion au serveur).
+#[tauri::command]
+pub async fn vinyl_plays(state: State<'_, AppState>, id: i64) -> Result<Option<serde_json::Value>, String> {
+    let Some(remote) = remote_of(&state)? else { return Ok(None) };
+    remote.vinyl_plays(&state.http, id).await
 }

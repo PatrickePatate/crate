@@ -1,7 +1,7 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
-import { IconCheck, IconDisc, IconDownload, IconLogout, IconSettings, Vinyl } from './ui';
+import { IconCheck, IconDisc, IconDownload, IconHeart, IconLogout, IconSettings, IconUsers, Vinyl } from './ui';
 
 export function useToast(): [string | null, (text: string) => void] {
     const [text, setText] = useState<string | null>(null);
@@ -13,9 +13,12 @@ export function useToast(): [string | null, (text: string) => void] {
     return [text, setText];
 }
 
-const NAV = [
+const NAV: { href: string; label: string; Icon: typeof IconDisc; headerOnly?: boolean }[] = [
     { href: '/', label: 'Collection', Icon: IconDisc },
-    { href: '/install', label: 'Installer', Icon: IconDownload },
+    { href: '/wishlist', label: 'Envies', Icon: IconHeart },
+    { href: '/friends', label: 'Potes', Icon: IconUsers },
+    { href: '/stats', label: 'Stats', Icon: IconDisc, headerOnly: true },
+    { href: '/install', label: 'Installer', Icon: IconDownload, headerOnly: true },
     { href: '/settings', label: 'Réglages', Icon: IconSettings },
 ];
 
@@ -59,7 +62,7 @@ export default function Layout({ title, extra, children }: { title: string; extr
             </header>
             <main>{children}</main>
             <nav className="tabbar" aria-label="Navigation mobile">
-                {NAV.map(({ href, label, Icon }) => (
+                {NAV.filter((n) => !n.headerOnly).map(({ href, label, Icon }) => (
                     <Link key={href} href={href} aria-current={active(href) ? 'page' : undefined}>
                         <Icon size={22} />
                         {label}

@@ -1,0 +1,17 @@
+/* Stats page and the import/export card. Plain classes on theme tokens. */
+.lib-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lib-bars li { display: grid; grid-template-columns: minmax(70px, 28%) minmax(0, 1fr) 3ch; align-items: center; gap: 10px; font-size: 14px; }
+.lib-bars span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-bar { display: block; height: 12px; border-radius: 6px; background: var(--accent, #c8955a); min-width: 3px; }
+.lib-bars b { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+.lib-grid { display: grid; gap: 28px 40px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); margin-top: 24px; }
+.lib-grid h2 { font-size: 15px; margin: 0 0 10px; }
+.lib-kpis { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.lib-kpis li { flex: 1 1 140px; padding: 14px 16px; border-radius: var(--radius, 10px); border: 1px solid var(--border, #ffffff22); }
+.lib-kpis b { display: block; font-size: 24px; line-height: 1.2; }
+.lib-kpis small { color: var(--muted, #a8988a); }
+.lib-progress { height: 10px; border-radius: 5px; background: var(--border, #ffffff22); overflow: hidden; margin: 10px 0 6px; }
+.lib-progress i { display: block; height: 100%; background: var(--accent, #c8955a); transition: width .4s; }
+.lib-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lib-row input { flex: 1 1 200px; min-width: 0; }
+.lib-row a { text-decoration: none; }

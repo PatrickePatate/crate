@@ -124,6 +124,8 @@ export const api = {
   spotifyFindAlbums: (id: number) => invoke<SpotifyAlbum[]>("spotify_find_albums", { id }),
   /** track : position de la piste dans l'album (0 = première) */
   spotifyPlay: (id: number, track: number | null = null) => invoke<Vinyl>("spotify_play", { id, track }),
+  recentPlays: (limit = 20) => invoke<Play[]>("recent_plays", { limit }),
+  vinylPlays: (id: number) => invoke<PlayInfo | null>("vinyl_plays", { id }),
   spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
   spotifyNowPlaying: () => invoke<NowPlaying | null>("spotify_now_playing"),
   discogsSearch: (query: string) => invoke<DiscogsSearchResult[]>("discogs_search", { query }),
@@ -139,3 +141,16 @@ export const api = {
   setSpotifyAlbum: (id: number, albumId: string | null) =>
     invoke<Vinyl | null>("set_spotify_album", { id, albumId }),
 };
+
+export interface Play {
+  id: number;
+  vinyl_id: number;
+  played_at: string;
+  source: string;
+}
+
+export interface PlayInfo {
+  count: number;
+  last_played_at: string | null;
+  recent: Play[];
+}

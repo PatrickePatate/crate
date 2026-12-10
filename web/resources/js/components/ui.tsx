@@ -17,6 +17,8 @@ export const Vinyl = ({ size = 24 }: P) => (
     </svg>
 );
 export const IconDisc = ({ size = 20 }: P) => svg(size, <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /></>);
+export const IconHeart = ({ size = 20 }: P) => svg(size, <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.600-7 10-7 10Z" />);
+export const IconUsers = ({ size = 20 }: P) => svg(size, <><circle cx="9" cy="8" r="3.5" /><path d="M2.500 20c0-3.600 2.900-6 6.500-6s6.500 2.400 6.500 6M16 4.600A3.500 3.500 0 0 1 16 11M18 14.500c2 .8 3.500 2.600 3.500 5.500" /></>);
 export const IconDownload = ({ size = 20 }: P) => svg(size, <><path d="M12 4v11m0 0-4-4m4 4 4-4" /><path d="M5 19h14" /></>);
 export const IconSettings = ({ size = 20 }: P) => svg(size, <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></>);
 export const IconLogout = ({ size = 18 }: P) => svg(size, <><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4" /><path d="m16 8 4 4-4 4M20 12H9" /></>);

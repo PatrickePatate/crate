@@ -3,12 +3,13 @@ use laravel::inertia;
 use laravel::prelude::*;
 
 use crate::actions::collection;
-use crate::models::{DiscogsRelease, User};
+use crate::models::{DiscogsRelease, Flagged, User, Vinyl};
 
-pub async fn show(Params(id): Params<i64>) -> laravel::Result<Json<DiscogsRelease>> {
+pub async fn show(Authenticated(user): Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Json<Flagged<DiscogsRelease>>> {
     let release = collection::discogs()?.release(id).await.map_err(|e| laravel::abort_with(502, e))?;
+    let owned = Vinyl::ownership_for(&user, release.id, release.master_id).await?;
 
-    Ok(Json(release))
+    Ok(Json(Flagged { item: release, owned }))
 }
 
 pub async fn store(Authenticated(user): Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Redirect> {
