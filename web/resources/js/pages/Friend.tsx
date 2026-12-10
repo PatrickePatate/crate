@@ -13,7 +13,7 @@ export default function Friend({ friend, handle, dnd, relation, card, vinyls, wi
         <Layout title={friend} extra={friend}>
             <ProfileCard card={card} actions={<FriendButton handle={handle} relation={relation} />} />
             {relation === 'friends' && (
-                <nav className="cx cx-page tabs" role="tablist" aria-label={`Pages de ${friend}`}>
+                <nav className="cx cx-page friend-tabs" role="tablist" aria-label={`Pages de ${friend}`}>
                     <button type="button" role="tab" aria-selected={tab === 'collection'} onClick={() => setTab('collection')}>Collection</button>
                     <button type="button" role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>Discussion</button>
                 </nav>

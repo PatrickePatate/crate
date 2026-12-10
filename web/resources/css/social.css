@@ -29,7 +29,7 @@
 .soc-err { color: var(--danger); font-size: var(--fs-sm); margin: 0; }
 
 /* Profil : en-tête et shelves */
-.cx.pf { padding-bottom: 0; }
+.cx.cx.cx.cx.pf { padding-bottom: 0; }
 .pf-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4, 16px); }
 .pf-avatar { width: 88px; height: 88px; flex: none; border-radius: 999px; object-fit: cover; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-size: 28px; font-weight: 600; }
 .pf-id { flex: 1; min-width: 0; }
@@ -65,11 +65,11 @@
 
 .pf-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
 
-.tabs { display: flex; gap: var(--s-1, 4px); border-bottom: 1px solid var(--border); padding-top: var(--s-4); padding-bottom: 0; }
-.cx.cx .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); min-height: 40px; padding: 0 var(--s-3); margin-bottom: -1px; }
-.cx.cx .tabs button:hover { color: var(--text); }
-.cx.cx .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
-.chat-wrap { padding-top: var(--s-4); }
+.cx.cx.cx.cx.friend-tabs { padding-bottom: 0; margin-top: var(--s-5, 24px); display: flex; gap: var(--s-5, 24px); border-bottom: 1px solid var(--border); }
+.friend-tabs.friend-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); min-height: 0; padding: 10px 0; margin-bottom: -1px; font-weight: 500; text-transform: none; letter-spacing: 0; transform: none; }
+.friend-tabs.friend-tabs button:hover { color: var(--text); background: none; }
+.friend-tabs.friend-tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
+.cx.cx.cx.cx.chat-wrap { padding-top: var(--s-4); padding-bottom: var(--s-6, 48px); }
 .chat { max-width: 760px; display: grid; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .chat-head { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); }
 .chat-head h2 { font-size: var(--fs-lg, 18px); margin: 0; }
