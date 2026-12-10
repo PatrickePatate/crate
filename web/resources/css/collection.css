@@ -183,8 +183,9 @@
   & .cx-facts dd { margin: 0; white-space: pre-wrap; }
   & .cx-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
   & .cx-tracks { list-style: none; margin: 0; padding: 0; font-size: 14px; }
-  & .cx-tracks li { display: grid; grid-template-columns: 3em 1fr auto; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--c-line); }
+  & .cx-tracks li { display: grid; grid-template-columns: 3em minmax(0, 1fr) auto; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--c-line); }
   & .cx-tracks em { font-style: normal; color: var(--c-accent); font-variant-numeric: tabular-nums; }
+  & .cx-tracks a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; overflow-wrap: anywhere; }
   & .cx-tracks time { color: var(--c-muted); font-variant-numeric: tabular-nums; }
   & .cx-danger { margin-top: 32px; padding: 16px; border-radius: var(--r-s); border: 1px dashed color-mix(in srgb, var(--c-danger) 50%, transparent); }
   & .cx-danger p { margin: 0 0 4px; }
@@ -206,13 +207,13 @@
 
   @media (max-width: 719px) {
     /* bottom sheet */
-    & .cx-detail { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 20px 20px 0 0; border-bottom: 0; max-height: 92dvh; }
+    & .cx-detail { box-sizing: border-box; width: 100%; max-width: 100%; border-inline: 0; margin: auto 0 0; border-radius: 20px 20px 0 0; border-bottom: 0; max-height: 92dvh; }
     & .cx-detail[open] { animation-name: cx-up; }
-    & .cx-detail-in { grid-template-columns: 1fr; height: auto; max-height: 92dvh; overflow-y: auto; }
+    & .cx-detail-in { grid-template-columns: 1fr; height: auto; max-height: 92dvh; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
     & .cx-detail-cover { padding: 28px 24px 0; justify-self: center; width: min(70vw, 300px); }
     & .cx-detail-body { overflow: visible; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); }
     & .cx-detail-in::before { content: ""; position: absolute; top: 8px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--c-line); z-index: 3; }
-    & .cx-actions .cx-btn { flex: 1; }
+    & .cx-actions .cx-btn { flex: 1 1 40%; }
   }
 
   /* ---------- scanner ---------- */

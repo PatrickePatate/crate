@@ -2,6 +2,7 @@ import { Form, Link, router, useForm, usePage } from '@inertiajs/react';
 
 import ImportCard from '../components/collection/ImportCard';
 import Layout from '../components/Layout';
+import { PROVIDERS, useProviders } from '../components/collection/streaming';
 import '../../css/social.css';
 import { CopyButton, IconKey, IconMail, IconPalette, IconUsers } from '../components/ui';
 
@@ -47,6 +48,7 @@ export default function Settings({ invitations, tokens, server_url, handle, priv
     const { api_token } = page.flash;
     const theme = String(page.props.theme ?? 'jazz');
     const device = useForm({ name: '' });
+    const [providers, setProviders] = useProviders();
 
     return (
         <Layout title="Réglages">
@@ -126,6 +128,23 @@ export default function Settings({ invitations, tokens, server_url, handle, priv
                     <p className="note">
                         <Link href="/me">Photo, bio et shelves →</Link>
                     </p>
+                </section>
+                <section>
+                    <div className="sec-head">
+                        <span className="ico"><IconPalette /></span>
+                        <h2>Écoute</h2>
+                    </div>
+                    <p className="note">Services proposés sur la fiche d’un disque, sur cet appareil. Un seul coché : il devient le service par défaut, et les pistes s’ouvrent directement dessus.</p>
+                    {PROVIDERS.map((p) => (
+                        <label key={p.id} className="check">
+                            <input
+                                type="checkbox"
+                                checked={providers.includes(p.id)}
+                                onChange={(e) => setProviders(e.target.checked ? [...providers, p.id] : providers.filter((x) => x !== p.id))}
+                            />
+                            {p.name}
+                        </label>
+                    ))}
                 </section>
                 <section>
                     <div className="sec-head">

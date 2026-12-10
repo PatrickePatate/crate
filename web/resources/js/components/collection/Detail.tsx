@@ -7,6 +7,7 @@ import { type CollectionGroup, type Vinyl, money } from './types';
 import Owners from './Owners';
 import Plays from './Plays';
 import Recommend from '../social/Recommend';
+import { PROVIDERS, albumUrl, searchUrl, useProviders } from './streaming';
 
 const CONDITIONS = ['M', 'NM', 'VG+', 'VG', 'G+', 'G', 'F', 'P'];
 
@@ -18,6 +19,10 @@ export default function Detail({ vinyl: v, collections, onClose }: { vinyl: Viny
     const fav = collections.find((c) => c.is_favorites);
     const done = (el: HTMLElement | null) => closeDialog(el);
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+    const [chosen] = useProviders();
+    const only = chosen.length === 1 ? chosen[0] : null;
+    // Aucun service choisi : on propose les deux.
+    const listen = only ? [only] : chosen.length ? chosen : PROVIDERS.map((p) => p.id);
 
     function save(e: React.FormEvent) {
         e.preventDefault();
@@ -135,11 +140,16 @@ export default function Detail({ vinyl: v, collections, onClose }: { vinyl: Viny
                                 <a className="cx-btn" href={`https://www.discogs.com/release/${v.discogs_id}`} target="_blank" rel="noopener noreferrer">
                                     Ouvrir dans Discogs
                                 </a>
+                                {listen.map((p) => (
+                                    <a key={p} className={`cx-btn${only ? ' primary' : ''}`} href={albumUrl(p, v.artist, v.title, v.spotify_album_id)} target="_blank" rel="noopener noreferrer">
+                                        Écouter sur {PROVIDERS.find((x) => x.id === p)!.name}
+                                    </a>
+                                ))}
                             </div>
                         </>
                     )}
 
-                    <Tracks tracks={v.tracklist} />
+                    <Tracks tracks={v.tracklist} search={only ? (t) => searchUrl(only, `${v.artist} ${t}`) : undefined} />
 
                     <section className="cx-danger" aria-label="Zone sensible">
                         {confirming ? (

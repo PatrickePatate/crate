@@ -14,6 +14,7 @@ export interface Vinyl {
     genres: string[];
     cover_path: string | null;
     tracklist: Track[];
+    spotify_album_id?: string | null;
     purchase_date: string | null;
     condition: string | null;
     notes: string | null;

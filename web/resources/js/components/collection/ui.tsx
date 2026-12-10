@@ -71,7 +71,8 @@ export function Facts({ rows }: { rows: [string, unknown][] }) {
     );
 }
 
-export function Tracks({ tracks }: { tracks: Track[] }) {
+/** `search` : lien d'écoute d'une piste (service par défaut), sinon liste simple. */
+export function Tracks({ tracks, search }: { tracks: Track[]; search?: (title: string) => string }) {
     if (!tracks.length) return null;
     return (
         <section aria-label="Pistes">
@@ -80,7 +81,13 @@ export function Tracks({ tracks }: { tracks: Track[] }) {
                 {tracks.map((t, i) => (
                     <li key={i}>
                         <em>{t.position}</em>
-                        <span>{t.title}</span>
+                        {search ? (
+                            <a href={search(t.title)} target="_blank" rel="noopener noreferrer">
+                                {t.title}
+                            </a>
+                        ) : (
+                            <span>{t.title}</span>
+                        )}
                         <time>{t.duration}</time>
                     </li>
                 ))}
