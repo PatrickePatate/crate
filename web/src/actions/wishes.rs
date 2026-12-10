@@ -20,6 +20,9 @@ pub async fn owners(me: &User, discogs_ids: Vec<i64>) -> laravel::Result<HashMap
     let ids: Vec<u64> = vinyls.iter().map(|v| v.user_id).collect();
     let mut users = HashMap::new();
     for mut user in User::query().filter(User::id.is_in(&ids)).get().await? {
+        if !user.visible_to(Some(me)) {
+            continue;
+        }
         let handle = user.ensure_handle().await?;
         users.insert(user.id, (user.name, handle));
     }

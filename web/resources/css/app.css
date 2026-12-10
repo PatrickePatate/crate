@@ -119,6 +119,9 @@ select { appearance: none; padding-right: 36px; background-image: url("data:imag
 input[type=checkbox] { appearance: none; width: 18px; height: 18px; min-height: 0; padding: 0; flex: none; border-radius: calc(var(--radius-sm) - 1px); cursor: pointer; display: inline-grid; place-content: center; }
 input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
 input[type=checkbox]:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--accent-contrast); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+input[type=radio] { appearance: none; width: 18px; height: 18px; min-height: 0; padding: 0; flex: none; border-radius: 999px; cursor: pointer; display: inline-grid; place-content: center; }
+input[type=radio]:checked { border-color: var(--accent); }
+input[type=radio]:checked::after { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--accent); }
 label, .field { display: grid; gap: 6px; font-size: var(--fs-sm); color: var(--muted); font-family: var(--label-font); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
 label.check { display: flex; align-items: center; gap: var(--s-2); color: var(--text); text-transform: none; letter-spacing: 0; cursor: pointer; }
 .help, .note { color: var(--muted); font-size: var(--fs-sm); margin: 0; text-transform: none; letter-spacing: 0; line-height: 1.5; }

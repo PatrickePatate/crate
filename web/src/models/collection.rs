@@ -18,6 +18,7 @@ pub struct Collection {
     pub kind: String,
     pub is_favorites: bool,
     pub position: i64,
+    pub public: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -31,6 +32,7 @@ pub struct CollectionView {
     pub name: String,
     pub kind: String,
     pub is_favorites: bool,
+    pub public: bool,
     pub count: usize,
 }
 
@@ -53,7 +55,7 @@ impl Collection {
     pub async fn for_user(user: &User) -> laravel::Result<Vec<Self>> {
         let query = || Self::query().filter(Self::user_id.eq(user.id));
         if !query().filter(Self::is_favorites.eq(true)).exists().await? {
-            Self::create().user(user).name(FAVORITES).kind("list").is_favorites(true).position(0i64).await?;
+            Self::create().user(user).name(FAVORITES).kind("list").is_favorites(true).public(false).position(0i64).await?;
         }
         query().order_by(Self::is_favorites.desc()).order_by(Self::position.asc()).order_by(Self::id.asc()).get().await
     }
@@ -84,6 +86,7 @@ impl Collection {
                 name: c.name,
                 kind: c.kind,
                 is_favorites: c.is_favorites,
+                public: c.public,
             })
             .collect())
     }

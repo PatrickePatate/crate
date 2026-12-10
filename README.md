@@ -16,6 +16,7 @@ Le serveur (`web/`) partage la collection de chaque compte avec n'importe quel n
 | --- | --- | --- |
 | ![Collection web](docs/screens/web-collection.jpg) | ![Fiche d'un disque](docs/screens/web-detail.jpg) | ![Sur téléphone](docs/screens/web-mobile.jpg) |
 | ![Installer le client de bureau](docs/screens/web-install.jpg) | ![Thème Télémétrie sur le web](docs/screens/web-telemetry.jpg) | ![Thème shadcn/ui sur le web](docs/screens/web-shadcn.jpg) |
+| ![Statistiques et valeur estimée](docs/screens/web-stats.jpg) | ![Collection d'un pote, filtrée par bac](docs/screens/web-friend.jpg) | |
 
 ## Installation
 

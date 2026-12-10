@@ -14,8 +14,8 @@ pub async fn show(Authenticated(mut user): Authenticated<User>) -> laravel::Resu
         .map(|i| serde_json::json!({ "url": format!("{base}/register/{}", i.code), "accepted": i.accepted_at.is_some() }))
         .collect();
     let handle = user.ensure_handle().await?;
-    let public = user.public;
+    let privacy = serde_json::json!({ "visibility": user.visibility, "share_notes": user.share_notes, "share_purchase": user.share_purchase, "share_listening": user.share_listening });
     let has_token = user.api_token.is_some();
 
-    Ok(inertia::render("Settings", props! { invitations, has_token, handle, public, server_url => base }))
+    Ok(inertia::render("Settings", props! { invitations, has_token, handle, privacy, server_url => base }))
 }

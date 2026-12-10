@@ -33,6 +33,7 @@ export interface CollectionGroup {
     name: string;
     kind: 'physical' | 'list';
     is_favorites: boolean;
+    public: boolean;
     count: number;
 }
 

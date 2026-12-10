@@ -1,4 +1,4 @@
-import { Form, router, useForm, usePage } from '@inertiajs/react';
+import { Form, Link, router, useForm, usePage } from '@inertiajs/react';
 
 import ImportCard from '../components/collection/ImportCard';
 import Layout from '../components/Layout';
@@ -10,8 +10,28 @@ interface Props {
     has_token: boolean;
     server_url: string;
     handle: string;
-    public: boolean;
+    privacy: Privacy;
 }
+
+type Visibility = 'public' | 'friends' | 'private';
+interface Privacy {
+    visibility: Visibility;
+    share_notes: boolean;
+    share_purchase: boolean;
+    share_listening: boolean;
+}
+
+const AUDIENCES: { id: Visibility; label: string; hint: string }[] = [
+    { id: 'public', label: 'Public', hint: 'Tout le monde, même sans compte, avec le lien.' },
+    { id: 'friends', label: 'Potes', hint: 'Les comptes de ce serveur seulement.' },
+    { id: 'private', label: 'Privé', hint: 'Toi seul. Tu n’apparais plus dans Potes ni dans « Aussi chez ».' },
+];
+
+const SHARES: { key: 'share_notes' | 'share_purchase' | 'share_listening'; label: string }[] = [
+    { key: 'share_listening', label: 'Ce que j’écoute (dernière écoute)' },
+    { key: 'share_notes', label: 'Mes notes perso sur les disques' },
+    { key: 'share_purchase', label: 'Date d’achat et état des disques' },
+];
 
 const THEMES = [
     { id: 'jazz', name: 'Jazz', bg: '#17110d', fg: '#f2e8d8', accent: '#c8955a', radius: 8 },
@@ -19,8 +39,8 @@ const THEMES = [
     { id: 'shadcn', name: 'shadcn/ui', bg: '#09090b', fg: '#fafafa', accent: '#fafafa', radius: 6 },
 ];
 
-export default function Settings({ invitations, has_token, server_url, handle, public: isPublic }: Props) {
-    const profile = useForm({ public: isPublic, handle });
+export default function Settings({ invitations, has_token, server_url, handle, privacy }: Props) {
+    const profile = useForm({ ...privacy, handle });
     const profileUrl = `${server_url}/u/${handle}`;
     const page = usePage();
     const { api_token } = page.flash;
@@ -61,9 +81,8 @@ export default function Settings({ invitations, has_token, server_url, handle, p
                 <section>
                     <div className="sec-head">
                         <span className="ico"><IconUsers /></span>
-                        <h2>Profil public</h2>
+                        <h2>Profil et confidentialité</h2>
                     </div>
-                    <p className="note">Un lien en lecture seule vers ta collection, visible sans compte. Tes potes du serveur voient ta collection quoi qu’il arrive.</p>
                     <form
                         className="soc-form"
                         onSubmit={(e) => {
@@ -71,10 +90,26 @@ export default function Settings({ invitations, has_token, server_url, handle, p
                             profile.put('/public-profile', { preserveScroll: true });
                         }}
                     >
-                        <label className="check">
-                            <input type="checkbox" checked={profile.data.public} onChange={(e) => profile.setData('public', e.target.checked)} />
-                            Rendre ma collection publique
-                        </label>
+                        <fieldset className="soc-fieldset">
+                            <legend>Qui voit ma collection et mon profil</legend>
+                            {AUDIENCES.map((a) => (
+                                <label key={a.id} className="check">
+                                    <input type="radio" name="visibility" value={a.id} checked={profile.data.visibility === a.id} onChange={() => profile.setData('visibility', a.id)} />
+                                    <span>
+                                        <b>{a.label}</b> · <small>{a.hint}</small>
+                                    </span>
+                                </label>
+                            ))}
+                        </fieldset>
+                        <fieldset className="soc-fieldset" disabled={profile.data.visibility === 'private'}>
+                            <legend>Ce que les autres voient en plus</legend>
+                            {SHARES.map((s) => (
+                                <label key={s.key} className="check">
+                                    <input type="checkbox" checked={profile.data[s.key]} onChange={(e) => profile.setData(s.key, e.target.checked)} />
+                                    {s.label}
+                                </label>
+                            ))}
+                        </fieldset>
                         <label>
                             Identifiant
                             <input value={profile.data.handle} onChange={(e) => profile.setData('handle', e.target.value)} aria-invalid={!!profile.errors.handle} autoComplete="off" autoCapitalize="none" />
@@ -86,6 +121,9 @@ export default function Settings({ invitations, has_token, server_url, handle, p
                         </div>
                         <button disabled={profile.processing}>Enregistrer</button>
                     </form>
+                    <p className="note">
+                        <Link href="/me">Photo, bio et shelves →</Link>
+                    </p>
                 </section>
                 <section>
                     <div className="sec-head">

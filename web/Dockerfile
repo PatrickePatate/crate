@@ -14,7 +14,7 @@ COPY web web
 RUN cargo build --release --manifest-path web/Cargo.toml
 
 FROM debian:stable-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates sqlite3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /src/web/target/release/web /usr/local/bin/crate
 COPY --from=assets /app/public public
@@ -26,4 +26,5 @@ ENV APP_ENV=production APP_DEBUG=false SERVER_HOST=0.0.0.0 SERVER_PORT=8000 LOG_
 VOLUME /app/storage
 EXPOSE 8000
 USER 1000
-CMD ["sh", "-c", "crate migrate --force && exec crate"]
+# schedule:run chaque minute (sauvegarde S3 quotidienne) en tâche de fond, le serveur reste le processus principal.
+CMD ["sh", "-c", "crate migrate --force && { while true; do sleep $((60 - $(date +%S))); crate schedule:run; done & } && exec crate"]

@@ -111,6 +111,19 @@ impl Vinyl {
     }
 
     /// The shape the desktop app and the web pages read.
+    /// Ce qu'un autre compte voit d'un disque, selon ce que son propriétaire partage.
+    pub fn shared_by(&self, owner: &User) -> shared::Vinyl {
+        let mut v = self.public();
+        if !owner.share_notes {
+            v.notes = None;
+        }
+        if !owner.share_purchase {
+            v.purchase_date = None;
+            v.condition = None;
+        }
+        v
+    }
+
     pub fn public(&self) -> shared::Vinyl {
         shared::Vinyl {
             id: self.id,

@@ -18,23 +18,28 @@ interface Props {
     wishes?: Wished[];
     owned?: number[];
     signedIn?: boolean;
+    /** Friend's collections (non-empty) and vinyl id -> collection ids: enables the collection filter. */
+    collections?: { id: number; name: string; count: number }[];
+    memberships?: Record<string, number[]>;
 }
 
 /** Read-only collection of someone else: search, grid, detail sheet, wishlist action. */
-export default function Browse({ vinyls, wishes = [], owned = [], signedIn = false }: Props) {
+export default function Browse({ vinyls, wishes = [], owned = [], signedIn = false, collections = [], memberships = {} }: Props) {
     const [query, setQuery] = useState('');
+    const [coll, setColl] = useState<number | null>(null);
     const [openId, setOpenId] = useState<number | null>(null);
     const [busy, setBusy] = useState(false);
 
     const shown = useMemo(() => {
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
         return vinyls
+            .filter((v) => coll === null || memberships[v.id]?.includes(coll))
             .filter((v) => {
                 const hay = [v.artist, v.title, v.label, v.year, ...v.genres].join(' ').toLowerCase();
                 return words.every((w) => hay.includes(w));
             })
             .sort((a, b) => a.artist.localeCompare(b.artist, 'fr') || a.title.localeCompare(b.title, 'fr'));
-    }, [vinyls, query]);
+    }, [vinyls, query, coll, memberships]);
 
     const wishOf = (v: Vinyl) => wishes.find((w) => w.discogs_id === v.discogs_id);
     const has = (v: Vinyl) => owned.includes(v.discogs_id);
@@ -67,6 +72,15 @@ export default function Browse({ vinyls, wishes = [], owned = [], signedIn = fal
                             aria-label="Rechercher dans la collection"
                             autoComplete="off"
                         />
+                    </div>
+                )}
+                {collections.length > 0 && (
+                    <div className="cx-chips" role="group" aria-label="Filtrer par collection">
+                        {collections.map((c) => (
+                            <button key={c.id} type="button" aria-pressed={coll === c.id} onClick={() => setColl(coll === c.id ? null : c.id)}>
+                                {c.name} <small>{c.count}</small>
+                            </button>
+                        ))}
                     </div>
                 )}
             </section>

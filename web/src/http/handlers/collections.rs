@@ -24,7 +24,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         inertia::flash("toast", "Ce nom existe déjà")?;
     } else {
         let position = Collection::query().filter(Collection::user_id.eq(user.id)).count().await? as i64;
-        Collection::create().user(&user).name(name).kind(kind).is_favorites(false).position(position).await?;
+        Collection::create().user(&user).name(name).kind(kind).is_favorites(false).public(false).position(position).await?;
     }
 
     Ok(Redirect::back())

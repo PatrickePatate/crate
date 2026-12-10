@@ -19,7 +19,14 @@ pub struct User {
     pub api_token: Option<String>,
     pub theme: String,
     pub handle: Option<String>,
-    pub public: bool,
+    /// public, friends ou private : voir [`User::visible_to`].
+    pub visibility: String,
+    pub share_notes: bool,
+    pub share_purchase: bool,
+    pub share_listening: bool,
+    pub bio: Option<String>,
+    #[serde(skip)]
+    pub avatar: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -35,7 +42,10 @@ impl UserFactory {
             email_verified_at: laravel::now(),
             password: "password",
             theme: "jazz",
-        public: false,
+            visibility: "friends",
+            share_notes: false,
+            share_purchase: false,
+            share_listening: true,
         })
     }
 
@@ -63,6 +73,15 @@ impl User {
         update!(self { handle: handle.clone() }).await?;
 
         Ok(handle)
+    }
+
+    /// Qui peut voir le profil : tout le monde, les comptes du serveur, ou seulement soi.
+    pub fn visible_to(&self, viewer: Option<&User>) -> bool {
+        match self.visibility.as_str() {
+            "public" => true,
+            "friends" => viewer.is_some(),
+            _ => viewer.is_some_and(|v| v.id == self.id),
+        }
     }
 
     pub async fn find_by_handle(handle: &str) -> laravel::Result<Option<Self>> {

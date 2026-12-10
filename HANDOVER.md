@@ -112,6 +112,12 @@ Crate is a vinyl collection app with two parts:
   - backdrop crossfade;
   - "Télémétrie" theme name (no more "cts-live").
 
+## Profil (2026-12-12)
+- `/me` (`handlers/my_profile.rs`, page `Profile.tsx`) : bio, photo (`storage/app/avatars`, servie sur `/avatars/{file}`, 2 Mo max, validée par contenu), shelves.
+- Une shelf = une collection avec `public = true` ; le mot par disque est `collection_vinyl.note`.
+- Confidentialité : `users.visibility` (public / friends / private, remplace `public`) via `User::visible_to`, appliquée à `/u`, `/friends`, la liste Potes et « Aussi chez ». `share_notes`, `share_purchase` et `share_listening` filtrent ce que les autres voient (`Vinyl::shared_by`) ; notes et achat sont cachés par défaut.
+- `actions/profile.rs::card` construit l'en-tête (photo, bio, dernière écoute, shelves) affiché sur `/u/{handle}` et `/friends/{handle}`. « En écoute » = une écoute de moins de 30 min.
+
 ## To do / not checked
 1. **GitHub secret:** before tagging `v0.2.0`, add the contents of `~/.tauri/crate.key` as `TAURI_SIGNING_PRIVATE_KEY`. No password is needed.
 2. **Production:** the new pages haven't been checked while signed in on a real account yet.
@@ -123,3 +129,11 @@ Crate is a vinyl collection app with two parts:
 8. **Suggested ideas not yet done:**
    - automatic SQLite backups on kiwi (priority: one disk is the only copy of everyone's data);
    - end-to-end scanner test with a fake Discogs.
+
+## Sauvegarde S3 (à déployer)
+- Crate `laravel-backup` 0.3 (port de spatie, compatible laravel-rust 0.3), feature `s3` activée. Config dans `web/src/config/backup.rs`, provider dans `app.rs`.
+- Planning (`web/src/console/mod.rs`, UTC) : `backup:clean` à 01:00 (garde 30 jours), `backup:run` à 01:30 (dump SQLite + `storage/app/covers` vers le disque `s3`). Sautée sans erreur si `AWS_BUCKET`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` sont vides.
+- Le Dockerfile installe `sqlite3` (utilisé pour le dump) et lance `crate schedule:run` chaque minute en tâche de fond avant `exec crate`.
+- Sur kiwi, dans `web/.env` : `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, puis `docker compose up -d --build`.
+- Test manuel : `docker compose exec crate crate backup:run` ; état : `crate backup:list`.
+- Non testé de bout en bout (pas de sqlite3 ni de bucket en local).

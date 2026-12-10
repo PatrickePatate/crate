@@ -5,6 +5,7 @@ pub mod discogs_barcodes;
 pub mod discogs_releases;
 pub mod discogs_searches;
 pub mod friends;
+pub mod my_profile;
 pub mod installs;
 pub mod invitations;
 pub mod plays;
