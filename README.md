@@ -18,7 +18,112 @@ Le serveur (`web/`) partage la collection de chaque compte avec n'importe quel n
 | ![Installer le client de bureau](docs/screens/web-install.jpg) | ![Thème Télémétrie sur le web](docs/screens/web-telemetry.jpg) | ![Thème shadcn/ui sur le web](docs/screens/web-shadcn.jpg) |
 | ![Statistiques et valeur estimée](docs/screens/web-stats.jpg) | ![Collection d'un pote, filtrée par bac](docs/screens/web-friend.jpg) | |
 
-## Installation
+## Installer / héberger le serveur
+
+### Image Docker
+
+L'image est publiée sur GitHub Container Registry à chaque push sur `main` (tag `edge`) et à
+chaque tag `v*` (`latest`, `x.y.z`, `x.y`). Architecture : `linux/amd64` seulement.
+
+```bash
+docker pull ghcr.io/patrickepatate/crate:latest
+```
+
+### Docker Compose
+
+Le plus simple : le `web/docker-compose.yml` du dépôt (Traefik, HTTPS automatique).
+
+```bash
+cd web
+cp deploy.env.example .env      # puis remplis-le (voir ci-dessous)
+docker compose pull && docker compose up -d
+docker compose exec crate crate invite   # lien d'inscription du premier compte
+```
+
+Sans Traefik, un compose minimal (le conteneur écoute sur le port 8000) :
+
+```yaml
+services:
+  crate:
+    image: ghcr.io/patrickepatate/crate:latest
+    restart: unless-stopped
+    env_file: .env
+    ports: ["8000:8000"]
+    volumes:
+      - crate-storage:/app/storage
+volumes:
+  crate-storage:
+```
+
+### Variables d'environnement (`.env`)
+
+| Variable | Rôle |
+| --- | --- |
+| `APP_NAME` | Nom affiché (`Crate`). |
+| `APP_KEY` | Clé de chiffrement, obligatoire : `echo "base64:$(openssl rand -base64 32)"`. À garder : la changer invalide les sessions. |
+| `APP_URL` | URL publique, en `https://` (ex. `https://crate.example.com`). Sert aux liens d'invitation et à la page « Installer ». |
+| `DISCOGS_TOKEN` | Facultatif. Active le scan de code-barres et l'ajout depuis la page web ([discogs.com/settings/developers](https://www.discogs.com/settings/developers)). |
+| `SPOTIFY_CLIENT_ID` | Facultatif. App Spotify partagée par tous les clients de bureau (voir « Apporter ses propres clés »). |
+| `CRATE_HOST` | Nom d'hôte pour Traefik (compose fourni). |
+| `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT`, `TRAEFIK_CERTRESOLVER` | Réseau Docker, entrypoint et resolver de certificats de ton Traefik (`traefik`, `websecure`, `letsencrypt`). |
+| `CRATE_TAG` | Facultatif, lu par le compose : tag de l'image (`latest` par défaut, `edge`, `0.4.0`…). |
+
+Après modification du `.env` : `docker compose up -d --force-recreate`.
+
+### Données et sauvegardes
+
+La base SQLite et les pochettes vivent dans le volume `crate-storage` (`/app/storage`).
+Sauvegarde, par exemple :
+
+```bash
+docker run --rm -v crate_crate-storage:/s -v "$PWD":/b alpine tar czf /b/crate-backup.tgz -C /s .
+```
+
+(le nom du volume est préfixé par le projet compose : `docker volume ls`). Pense à
+sauvegarder aussi ton `.env`, surtout `APP_KEY`.
+
+### Reverse proxy et HTTPS
+
+Le conteneur parle HTTP sur le port 8000 ; mets-le derrière un proxy qui gère le TLS
+(Traefik via le compose fourni, ou Caddy / nginx : `reverse_proxy crate:8000`). `APP_URL`
+doit être l'adresse HTTPS publique. Le scan par caméra du téléphone exige HTTPS.
+
+### Mise à jour
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Les migrations s'appliquent au démarrage ; le volume est conservé.
+
+### Client de bureau
+
+Télécharge l'installateur (Windows, macOS, Linux) depuis la page « Installer » de ton
+serveur ou depuis les [versions GitHub](https://github.com/PatrickePatate/crate/releases/latest),
+puis branche-le au serveur (voir plus bas, « Brancher Crate »).
+
+### Apporter ses propres clés
+
+Crate n'embarque aucune clé Spotify ni Deezer : chacun utilise son app développeur.
+
+**Spotify** (Premium requis pour piloter la lecture)
+
+1. Crée une app sur [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), API : **Web API**.
+2. Ajoute la Redirect URI `http://127.0.0.1:43821/callback`.
+3. Copie le **Client ID** (pas de secret : connexion PKCE), puis au choix :
+   - **partagé** : mets-le dans `SPOTIFY_CLIENT_ID` sur le serveur, tous les Crate branchés l'utilisent ;
+   - **personnel** : colle-le dans la palette de l'app de bureau, « Réglages : Spotify Client ID ».
+4. Tant que l'app est en « Development mode », ajoute chaque utilisateur dans **User Management** (25 max).
+
+**Deezer** (par utilisateur uniquement)
+
+1. Crée une app sur [developers.deezer.com/myapps](https://developers.deezer.com/myapps).
+2. Redirect URI : `http://127.0.0.1:43822/callback` (voir les réglages de l'app de bureau pour l'URI exacte, au cas où le port diffère).
+3. Colle l'**Application ID** et la **Secret key** dans les réglages de l'app de bureau. La clé secrète reste sur ta machine : elle n'est jamais envoyée au serveur.
+
+Deezer permet de relier et d'ouvrir les albums, pas de piloter la lecture à distance.
+
+## Installation (développement)
 
 Prérequis : [Rust](https://rustup.rs/) et Node.js, plus les dépendances système Tauri
 (voir https://v2.tauri.app/start/prerequisites/). Sous Debian/Ubuntu :

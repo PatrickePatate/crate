@@ -91,8 +91,24 @@ export interface Settings {
 
 export interface SpotifyStatus {
   client_id_set: boolean;
+  /** Client ID perso enregistré (prime sur celui du serveur). */
+  own_client_id: boolean;
   connected: boolean;
   redirect_uri: string;
+}
+
+export interface DeezerStatus {
+  app_id_set: boolean;
+  connected: boolean;
+  redirect_uri: string;
+}
+
+export interface DeezerAlbum {
+  id: string;
+  name: string;
+  artist: string;
+  image: string | null;
+  total_tracks: number;
 }
 
 export interface SpotifyAlbum {
@@ -134,6 +150,12 @@ export const api = {
   pushLocalToServer: () => invoke<number>("push_local_to_server"),
   spotifyStatus: () => invoke<SpotifyStatus>("spotify_status"),
   setSpotifyClientId: (clientId: string) => invoke<void>("set_spotify_client_id", { clientId }),
+  deezerStatus: () => invoke<DeezerStatus>("deezer_status"),
+  setDeezerCredentials: (appId: string, secret: string) => invoke<void>("set_deezer_credentials", { appId, secret }),
+  deezerConnect: () => invoke<void>("deezer_connect"),
+  deezerDisconnect: () => invoke<void>("deezer_disconnect"),
+  deezerFindAlbums: (id: number) => invoke<DeezerAlbum[]>("deezer_find_albums", { id }),
+  deezerOpen: (id: number, albumId: string | null = null) => invoke<void>("deezer_open", { id, albumId }),
   spotifyConnect: () => invoke<void>("spotify_connect"),
   spotifyDisconnect: () => invoke<void>("spotify_disconnect"),
   spotifyFindAlbums: (id: number) => invoke<SpotifyAlbum[]>("spotify_find_albums", { id }),

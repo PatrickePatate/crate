@@ -9,6 +9,7 @@ mod remote;
 mod secrets;
 mod shortcut;
 mod social;
+mod deezer;
 mod spotify;
 
 use std::sync::Mutex;
@@ -56,6 +57,8 @@ pub fn run() {
             if let Ok(mut cfg) = config::load(&config_path) {
                 let moved = secrets::migrate(&secrets::Keyring, secrets::DISCOGS_TOKEN, &mut cfg.discogs_token)
                     | secrets::migrate(&secrets::Keyring, secrets::SPOTIFY_REFRESH, &mut cfg.spotify_refresh_token)
+                    | secrets::migrate(&secrets::Keyring, secrets::DEEZER_SECRET, &mut cfg.deezer_secret)
+                    | secrets::migrate(&secrets::Keyring, secrets::DEEZER_TOKEN, &mut cfg.deezer_token)
                     | secrets::migrate(&secrets::Keyring, secrets::SERVER_TOKEN, &mut cfg.server_token);
                 if moved {
                     if let Err(e) = config::save(&config_path, &cfg) {
@@ -192,6 +195,12 @@ pub fn run() {
             commands::spotify_play,
             commands::spotify_control,
             commands::spotify_now_playing,
+            commands::deezer_status,
+            commands::set_deezer_credentials,
+            commands::deezer_connect,
+            commands::deezer_disconnect,
+            commands::deezer_find_albums,
+            commands::deezer_open,
             commands::get_social_status,
             commands::set_social_status,
             commands::list_friends,

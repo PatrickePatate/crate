@@ -1,16 +1,17 @@
 # Crate behind Traefik. From web/:
 #   cp deploy.env.example .env   # then fill it in
-#   docker compose up -d --build
+#   docker compose pull && docker compose up -d
+#   (to build locally instead: swap the image line for the build block below)
 #   after editing .env: docker compose up -d --force-recreate
 #   docker compose exec crate crate invite   # first account
 name: crate
 
 services:
   crate:
-    build:
-      context: ..
-      dockerfile: web/Dockerfile
-    image: crate-web
+    image: ghcr.io/patrickepatate/crate:${CRATE_TAG:-latest}
+    # build:
+    #   context: ..
+    #   dockerfile: web/Dockerfile
     restart: unless-stopped
     env_file: .env
     volumes:

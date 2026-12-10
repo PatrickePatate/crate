@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LINK_SOURCES, discogsUrl } from "../lib/sources";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, type DiscogsSearchResult, type CollectionInfo, type Friend, type Play, type SocialStatus, type Settings, type SpotifyAlbum, type Vinyl } from "../lib/api";
+import { api, type DiscogsSearchResult, type CollectionInfo, type Friend, type Play, type SocialStatus, type Settings, type SpotifyAlbum, type DeezerAlbum, type DeezerStatus, type Vinyl } from "../lib/api";
 import { ago } from "../composables/usePlays";
 import { checkForUpdate, installUpdate, pending as pendingUpdate } from "../composables/useUpdater";
 import { useCollection } from "../composables/useCollection";
@@ -37,7 +37,7 @@ interface Item {
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update" | "collections" | "friends" | "chat" | "recoFriend" | "recoNote";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "deezerCreds" | "deezerAlbums" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update" | "collections" | "friends" | "chat" | "recoFriend" | "recoNote";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -67,6 +67,9 @@ const serverUrl = ref<string | null>(null);
 const serverToken = ref("");
 const discogsResults = ref<DiscogsSearchResult[]>([]);
 const spotifyAlbums = ref<SpotifyAlbum[]>([]);
+const deezerAlbums = ref<DeezerAlbum[]>([]);
+const deezer = ref<DeezerStatus | null>(null);
+const deezerSecret = ref("");
 const friends = ref<Friend[]>([]);
 const chatWith = ref<{ handle: string; name: string } | null>(null);
 const recoTo = ref<Friend | null>(null);
@@ -259,6 +262,45 @@ function chooseAlbum() {
   spotifyAlbums.value = [];
   attempt("Recherche sur Spotify…", async () => {
     spotifyAlbums.value = await api.spotifyFindAlbums(id);
+  });
+}
+
+function openDeezer(albumId: string | null = null) {
+  const id = currentId.value;
+  if (id === null) return;
+  attempt("Ouverture sur Deezer…", async () => {
+    await api.deezerOpen(id, albumId);
+    if (albumId) setMode("commands");
+  });
+}
+
+function chooseDeezerAlbum() {
+  const id = currentId.value;
+  if (id === null) return;
+  setMode("deezerAlbums");
+  deezerAlbums.value = [];
+  attempt("Recherche sur Deezer…", async () => {
+    deezerAlbums.value = await api.deezerFindAlbums(id);
+  });
+}
+
+async function refreshDeezer() {
+  deezer.value = await api.deezerStatus().catch(() => null);
+}
+
+function connectDeezer() {
+  attempt("Autorise Crate dans le navigateur qui vient de s'ouvrir…", async () => {
+    await api.deezerConnect();
+    await refreshDeezer();
+  });
+}
+
+function saveDeezer() {
+  attempt("Enregistrement…", async () => {
+    await api.setDeezerCredentials(text.value, deezerSecret.value);
+    deezerSecret.value = "";
+    await refreshDeezer();
+    setMode("commands");
   });
 }
 
@@ -499,6 +541,13 @@ const items = computed<Item[]>(() => {
         hint: v?.condition === c ? "actuel" : undefined,
         run: () => edit("Enregistrement…", { condition: c }),
       }));
+    case "deezerAlbums":
+      return deezerAlbums.value.map((a) => ({
+        id: `dz-${a.id}`,
+        label: `${a.artist} — ${a.name}`,
+        hint: `${a.total_tracks} pistes`,
+        run: () => openDeezer(a.id),
+      }));
     case "spotifyAlbums":
       return spotifyAlbums.value.map((a) => ({
         id: `sp-${a.id}`,
@@ -579,15 +628,24 @@ const items = computed<Item[]>(() => {
     {
       id: "sp-id",
       label: "Réglages : Spotify Client ID",
-      hint: sp?.client_id_set ? "configuré" : "à configurer",
+      hint: sp?.own_client_id ? "perso" : sp?.client_id_set ? "celui du serveur" : "à configurer",
       run: () => setMode("spotifyId"),
     },
     sp?.connected
       ? { id: "sp-off", label: "Spotify : déconnecter", run: () => attempt("…", async () => { await api.spotifyDisconnect(); await refreshStatus(); nowPlaying.value = null; }) }
       : { id: "sp-on", label: "Spotify : connecter", hint: sp?.client_id_set ? undefined : "Client ID requis", run: connectSpotify },
   ];
+  const dz = deezer.value;
+  const deezerSettings: Item[] = [
+    { id: "dz-id", label: "Réglages : Deezer App ID et secret", hint: dz?.app_id_set ? "configuré" : "à configurer", run: () => setMode("deezerCreds") },
+    dz?.connected
+      ? { id: "dz-off", label: "Deezer : déconnecter", run: () => attempt("…", async () => { await api.deezerDisconnect(); await refreshDeezer(); }) }
+      : { id: "dz-on", label: "Deezer : connecter", hint: dz?.app_id_set ? undefined : "App ID requis", run: dz?.app_id_set ? connectDeezer : () => setMode("deezerCreds") },
+  ];
   const contextual: Item[] = v
     ? [
+        { id: "dz-open", label: "Ouvrir sur Deezer", hint: "appli ou navigateur", run: () => openDeezer() },
+        { id: "dz-choose", label: "Choisir l'album Deezer", run: chooseDeezerAlbum },
         ...LINK_SOURCES.map((src) => ({
           id: `src-${src.id}`,
           label: `Écouter sur ${src.name}`,
@@ -677,6 +735,7 @@ const items = computed<Item[]>(() => {
           }),
       },
       ...spotifySettings,
+      ...deezerSettings,
       { id: "update", label: "Mettre à jour", hint: pendingUpdate.value ? `${pendingUpdate.value.version} disponible` : undefined, run: () => searchUpdate(false) },
       { id: "server", label: "Réglages : serveur Crate", hint: serverUrl.value ?? "collection locale", run: () => setMode("server") },
       ...(serverUrl.value
@@ -741,6 +800,7 @@ const placeholder = computed(() => {
   if (mode.value === "preview") return preview.value ? `${preview.value.artist} — ${preview.value.title} · pas encore dans ta collection` : "";
   if (mode.value === "wall") return "Filtrer par artiste, titre, label, année, genre…";
   if (mode.value === "confirm") return "Confirmer ?";
+  if (mode.value === "deezerAlbums") return "Filtrer les albums Deezer…";
   if (mode.value === "spotifyAlbums") return "Filtrer les albums Spotify…";
   if (mode.value === "friends") return "Choisir un pote…";
   if (mode.value === "recoFriend") return "Recommander à qui ?";
@@ -758,6 +818,8 @@ const panelTitle = computed(
       spotifyAlbums: "Spotify / Albums",
       collections: "Disque / Collections",
       spotifyId: "Réglages / Spotify",
+      deezerCreds: "Réglages / Deezer",
+      deezerAlbums: "Deezer / Albums",
       token: "Réglages / Discogs",
       field: FIELDS[field.value],
       stats: "Statistiques",
@@ -794,6 +856,8 @@ function onKey(e: KeyboardEvent) {
     if (e.key === "Enter") saveToken();
   } else if (mode.value === "spotifyId") {
     if (e.key === "Enter") saveSpotifyId();
+  } else if (mode.value === "deezerCreds") {
+    if (e.key === "Enter") saveDeezer();
   } else if (mode.value === "server") {
     if (e.key === "Enter") saveServer();
   } else if (mode.value === "chat") {
@@ -827,7 +891,7 @@ function saveToken() {
 }
 
 function saveSpotifyId() {
-  if (!text.value.trim()) return;
+  // Champ vide = retire ton Client ID (retour à celui du serveur, s'il y en a un).
   attempt("Enregistrement…", async () => {
     await api.setSpotifyClientId(text.value);
     await refreshStatus();
@@ -901,6 +965,7 @@ function reset() {
   load();
   refreshSettings();
   refreshStatus().then(startPolling);
+  void refreshDeezer();
   if (pendingUpdate.value && !updatePrompted) {
     updatePrompted = true;
     setMode("update");
@@ -1008,11 +1073,27 @@ onMounted(() => {
     <template v-else-if="mode === 'spotifyId'">
       <div class="prompt">
         <span class="caret">›</span>
-        <input ref="input" v-model="text" autocomplete="off" spellcheck="false" placeholder="Colle le Client ID de ton app Spotify puis ⏎" aria-label="Client ID Spotify" :disabled="!!busy" />
+        <input ref="input" v-model="text" autocomplete="off" spellcheck="false" placeholder="Client ID de ton app Spotify puis ⏎ (vide : retirer le tien)" aria-label="Client ID Spotify" :disabled="!!busy" />
       </div>
       <p class="help">
         Crée une app sur developer.spotify.com/dashboard (API : Web API), ajoute la Redirect URI
         <strong>{{ spotify?.redirect_uri ?? "http://127.0.0.1:43821/callback" }}</strong>, puis copie son Client ID.
+        Le tien prime sur celui éventuellement partagé par le serveur ; changer d'ID te déconnecte de Spotify.
+      </p>
+    </template>
+
+    <template v-else-if="mode === 'deezerCreds'">
+      <div class="prompt">
+        <span class="caret">›</span>
+        <input ref="input" v-model="text" autocomplete="off" spellcheck="false" placeholder="App ID de ton app Deezer" aria-label="App ID Deezer" :disabled="!!busy" />
+      </div>
+      <div class="prompt">
+        <span class="caret">›</span>
+        <input v-model="deezerSecret" type="password" autocomplete="off" placeholder="Secret (⏎ pour enregistrer ; les deux vides : retirer)" aria-label="Secret Deezer" :disabled="!!busy" />
+      </div>
+      <p class="help">
+        Crée une app sur developers.deezer.com → My Apps, avec la Redirect URL
+        <strong>{{ deezer?.redirect_uri ?? "http://127.0.0.1:43822/callback" }}</strong>. Deezer exige le secret : il reste dans le trousseau de ce poste.
       </p>
     </template>
 

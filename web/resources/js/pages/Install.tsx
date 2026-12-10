@@ -90,6 +90,32 @@ export default function Install(props: Props) {
                         <li>Spotify se connecte avec l’app du serveur : rien à créer de ton côté.</li>
                     </ol>
                 </section>
+                <section>
+                    <h2>Apporter tes propres clés</h2>
+                    <p className="help">Crate n’embarque aucune clé : Spotify et Deezer passent par ton app développeur.</p>
+                    <h3>Spotify (Premium requis pour la lecture)</h3>
+                    <ol className="stepper">
+                        <li>
+                            Crée une app sur <a href="https://developer.spotify.com/dashboard">developer.spotify.com/dashboard</a> (API : Web API).
+                        </li>
+                        <li>
+                            Redirect URI : <code>http://127.0.0.1:43821/callback</code> <CopyButton text="http://127.0.0.1:43821/callback" />
+                        </li>
+                        <li>Copie le Client ID (aucun secret). Si le serveur a déjà le sien, tu n’as rien à faire ; sinon colle-le dans la palette : « Réglages : Spotify Client ID ».</li>
+                        <li>Tant que l’app est en mode développement, l’admin doit t’ajouter dans « User Management ».</li>
+                    </ol>
+                    <h3>Deezer (par utilisateur)</h3>
+                    <ol className="stepper">
+                        <li>
+                            Crée une app sur <a href="https://developers.deezer.com/myapps">developers.deezer.com/myapps</a>.
+                        </li>
+                        <li>
+                            Redirect URI : <code>http://127.0.0.1:43822/callback</code> <CopyButton text="http://127.0.0.1:43822/callback" /> (l’URI exacte est indiquée dans les réglages de l’app).
+                        </li>
+                        <li>Colle l’Application ID et la Secret key dans les réglages de l’app de bureau. La clé secrète reste sur ton ordinateur, jamais envoyée au serveur.</li>
+                    </ol>
+                    <p className="help">Deezer permet de relier et d’ouvrir les albums, pas de piloter la lecture à distance.</p>
+                </section>
             </div>
         </Layout>
     );

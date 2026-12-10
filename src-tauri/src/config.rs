@@ -9,7 +9,16 @@ use tauri::Manager;
 pub struct AppConfig {
     pub discogs_token: Option<String>,
     pub spotify_client_id: Option<String>,
+    /// Dernier id partagé par le serveur (repli hors ligne).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spotify_shared_client_id: Option<String>,
     pub spotify_refresh_token: Option<String>,
+    /// Deezer : uniquement perso (app id + secret). Pas de partage serveur : le secret est requis
+    /// (pas de PKCE) et ne doit jamais transiter par le serveur.
+    pub deezer_app_id: Option<String>,
+    /// Replis si le trousseau est indisponible.
+    pub deezer_secret: Option<String>,
+    pub deezer_token: Option<String>,
     /// Raccourci global, format Tauri (ex. "Super+Alt+V").
     pub shortcut: Option<String>,
     /// Serveur Crate auto-hébergé ; absent = collection locale.

@@ -7,7 +7,7 @@ use tauri::State;
 use crate::models::*;
 use crate::remote::{self, Remote};
 use crate::secrets::{self, Keyring};
-use crate::{config, covers, db, discogs::DiscogsClient, shortcut, spotify};
+use crate::{config, covers, db, deezer, discogs::DiscogsClient, shortcut, spotify};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub struct AppState {
@@ -303,6 +303,8 @@ pub fn hide_overlay(app: AppHandle) {
 #[derive(serde::Serialize)]
 pub struct SpotifyStatus {
     pub client_id_set: bool,
+    /// Un Client ID perso est enregistré (il prime sur celui du serveur).
+    pub own_client_id: bool,
     pub connected: bool,
     /// URI à déclarer dans le dashboard Spotify (sans port).
     pub redirect_uri: &'static str,
@@ -313,25 +315,32 @@ pub async fn spotify_status(state: State<'_, AppState>) -> Result<SpotifyStatus,
     let cfg = config::load(&state.config_path)?;
     Ok(SpotifyStatus {
         client_id_set: spotify_client_id(&state).await?.is_some(),
+        own_client_id: cfg.spotify_client_id.as_deref().is_some_and(|c| !c.trim().is_empty()),
         connected: secrets::read(&Keyring, secrets::SPOTIFY_REFRESH, &cfg.spotify_refresh_token).is_some(),
         redirect_uri: spotify::REGISTERED_REDIRECT_URI,
     })
 }
 
+/// Vide = retire l'ID perso (retour à celui du serveur, s'il y en a un).
 #[tauri::command]
 pub async fn set_spotify_client_id(state: State<'_, AppState>, client_id: String) -> Result<(), String> {
     let id = client_id.trim();
-    if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+    if !id.is_empty() && !valid_spotify_id(id) {
         return Err("Client ID invalide : 32 caractères hexadécimaux attendus (dashboard Spotify → ton app).".into());
     }
     let mut cfg = config::load(&state.config_path)?;
-    if cfg.spotify_client_id.as_deref() != Some(id) {
+    let new = (!id.is_empty()).then(|| id.to_string());
+    if cfg.spotify_client_id != new {
         // Un token n'est valable que pour l'app qui l'a émis.
         secrets::write(&Keyring, secrets::SPOTIFY_REFRESH, None, &mut cfg.spotify_refresh_token);
         *state.spotify_token.lock().map_err(|e| e.to_string())? = None;
     }
-    cfg.spotify_client_id = Some(id.to_string());
+    cfg.spotify_client_id = new;
     config::save(&state.config_path, &cfg)
+}
+
+fn valid_spotify_id(id: &str) -> bool {
+    id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Ouvre la page d'autorisation Spotify et attend le retour sur un port local libre.
@@ -359,19 +368,110 @@ pub async fn spotify_connect(app: AppHandle, state: State<'_, AppState>) -> Resu
     Ok(())
 }
 
-/// Le Client ID local, sinon celui de l'app Spotify partagée par le serveur Crate (gardé ensuite).
-async fn spotify_client_id(state: &AppState) -> Result<Option<String>, String> {
+// ───────────── Deezer (app id + secret perso uniquement) ─────────────
+
+#[derive(serde::Serialize)]
+pub struct DeezerStatus {
+    pub app_id_set: bool,
+    pub connected: bool,
+    /// URI à déclarer dans l'app Deezer.
+    pub redirect_uri: &'static str,
+}
+
+#[tauri::command]
+pub fn deezer_status(state: State<'_, AppState>) -> Result<DeezerStatus, String> {
+    let cfg = config::load(&state.config_path)?;
+    Ok(DeezerStatus {
+        app_id_set: cfg.deezer_app_id.as_deref().is_some_and(|c| !c.trim().is_empty())
+            && secrets::read(&Keyring, secrets::DEEZER_SECRET, &cfg.deezer_secret).is_some(),
+        connected: secrets::read(&Keyring, secrets::DEEZER_TOKEN, &cfg.deezer_token).is_some(),
+        redirect_uri: deezer::REGISTERED_REDIRECT_URI,
+    })
+}
+
+/// App id et secret vides = retrait. Tout changement invalide le jeton (il est lié à l'app).
+#[tauri::command]
+pub fn set_deezer_credentials(state: State<'_, AppState>, app_id: String, secret: String) -> Result<(), String> {
+    let (id, secret) = (app_id.trim(), secret.trim());
+    if id.is_empty() != secret.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("App ID (chiffres) et secret requis tous les deux (developers.deezer.com → My Apps).".into());
+    }
     let mut cfg = config::load(&state.config_path)?;
+    secrets::write(&Keyring, secrets::DEEZER_TOKEN, None, &mut cfg.deezer_token);
+    secrets::write(&Keyring, secrets::DEEZER_SECRET, (!secret.is_empty()).then_some(secret), &mut cfg.deezer_secret);
+    cfg.deezer_app_id = (!id.is_empty()).then(|| id.to_string());
+    config::save(&state.config_path, &cfg)
+}
+
+#[tauri::command]
+pub async fn deezer_connect(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let mut cfg = config::load(&state.config_path)?;
+    let (Some(app_id), Some(secret)) = (cfg.deezer_app_id.clone(), secrets::read(&Keyring, secrets::DEEZER_SECRET, &cfg.deezer_secret)) else {
+        return Err("Renseigne d'abord l'App ID et le secret Deezer (Réglages : Deezer).".into());
+    };
+    let nonce = spotify::pkce()?.state;
+    let (listener, port) = spotify::listen(deezer::REDIRECT_PORT)?;
+    let expected = nonce.clone();
+    let waiter = tauri::async_runtime::spawn_blocking(move || spotify::wait_for_callback(listener, &expected, "code", "Crate est connect\u{e9} \u{e0} Deezer. Tu peux fermer cet onglet."));
+    app.opener()
+        .open_url(deezer::authorize_url(&app_id, &deezer::redirect_uri(port), &nonce), None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let code = waiter.await.map_err(|e| e.to_string())??;
+    let token = deezer::exchange_code(&state.http, &app_id, &secret, &code).await?;
+    secrets::write(&Keyring, secrets::DEEZER_TOKEN, Some(&token), &mut cfg.deezer_token);
+    config::save(&state.config_path, &cfg)
+}
+
+#[tauri::command]
+pub fn deezer_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+    let mut cfg = config::load(&state.config_path)?;
+    secrets::write(&Keyring, secrets::DEEZER_TOKEN, None, &mut cfg.deezer_token);
+    config::save(&state.config_path, &cfg)
+}
+
+#[tauri::command]
+pub async fn deezer_find_albums(state: State<'_, AppState>, id: i64) -> Result<Vec<deezer::AlbumMatch>, String> {
+    let v = vinyl_or_err(&state, id).await?;
+    deezer::find_albums(&state.http, &v.artist, &v.title).await
+}
+
+/// Ouvre l'album dans Deezer (meilleure correspondance, ou celui choisi), faute d'API de lecture.
+#[tauri::command]
+pub async fn deezer_open(app: AppHandle, state: State<'_, AppState>, id: i64, album_id: Option<String>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let album_id = match album_id {
+        Some(a) => a,
+        None => {
+            let v = vinyl_or_err(&state, id).await?;
+            deezer::find_albums(&state.http, &v.artist, &v.title).await?.into_iter().next().map(|a| a.id)
+                .ok_or_else(|| format!("Aucun album Deezer trouvé pour {} — {}", v.artist, v.title))?
+        }
+    };
+    app.opener().open_url(deezer::album_url(&album_id), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Le Client ID perso (prioritaire), sinon celui de l'app Spotify partagée par le serveur Crate.
+/// Le partagé n'est jamais copié dans la config : il ne doit pas passer pour un ID perso.
+async fn spotify_client_id(state: &AppState) -> Result<Option<String>, String> {
+    let cfg = config::load(&state.config_path)?;
     if let Some(id) = cfg.spotify_client_id.clone().filter(|c| !c.trim().is_empty()) {
         return Ok(Some(id));
     }
     let Some(remote) = remote_of(state)? else { return Ok(None) };
-    let shared = remote.me(&state.http).await.ok().flatten().and_then(|p| p.spotify_client_id);
-    if let Some(id) = &shared {
-        cfg.spotify_client_id = Some(id.clone());
-        config::save(&state.config_path, &cfg)?;
+    match remote.me(&state.http).await {
+        Ok(me) => {
+            let shared = me.and_then(|p| p.spotify_client_id);
+            // Gardé à part de l'id perso : sert hors ligne, sans masquer un changement côté serveur.
+            if cfg.spotify_shared_client_id != shared {
+                let mut cfg = cfg;
+                cfg.spotify_shared_client_id = shared.clone();
+                config::save(&state.config_path, &cfg)?;
+            }
+            Ok(shared)
+        }
+        Err(_) => Ok(cfg.spotify_shared_client_id),
     }
-    Ok(shared)
 }
 
 #[tauri::command]
@@ -393,7 +493,7 @@ async fn spotify_access_token(state: &AppState, force_refresh: bool) -> Result<S
     }
     let cfg = config::load(&state.config_path)?;
     let refresh = secrets::read(&Keyring, secrets::SPOTIFY_REFRESH, &cfg.spotify_refresh_token);
-    let (Some(client_id), Some(refresh)) = (cfg.spotify_client_id.clone(), refresh) else {
+    let (Some(client_id), Some(refresh)) = (spotify_client_id(state).await?, refresh) else {
         return Err("Spotify n'est pas connecté : palette → « Spotify : connecter ».".into());
     };
     let tokens = spotify::refresh(&state.http, &client_id, &refresh).await?;
@@ -785,4 +885,16 @@ pub async fn create_collection(state: State<'_, AppState>, name: String, kind: S
 pub async fn set_vinyl_collections(state: State<'_, AppState>, id: i64, collection_ids: Vec<i64>) -> Result<Vinyl, String> {
     let remote = remote_of(&state)?.ok_or("Les collections demandent un serveur Crate")?;
     remote.set_collections(&state.http, id, &collection_ids).await?.ok_or_else(|| "Disque introuvable".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_spotify_id;
+
+    #[test]
+    fn spotify_id_valide() {
+        assert!(valid_spotify_id(&"a1".repeat(16)));
+        assert!(!valid_spotify_id("trop-court"));
+        assert!(!valid_spotify_id(&"zz".repeat(16)));
+    }
 }

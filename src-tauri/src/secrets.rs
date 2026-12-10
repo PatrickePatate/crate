@@ -4,6 +4,8 @@
 
 pub const DISCOGS_TOKEN: &str = "discogs_token";
 pub const SPOTIFY_REFRESH: &str = "spotify_refresh_token";
+pub const DEEZER_SECRET: &str = "deezer_secret";
+pub const DEEZER_TOKEN: &str = "deezer_token";
 pub const SERVER_TOKEN: &str = "server_token";
 const SERVICE: &str = "com.lucien.crate";
 
