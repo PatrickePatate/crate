@@ -133,7 +133,7 @@ label.check { display: flex; align-items: center; gap: var(--s-2); color: var(--
 .badge.accent { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 :root[data-theme="shadcn"] .badge.accent { color: var(--text); }
 .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: calc(var(--radius) + 3px); }
-.seg button { background: transparent; color: var(--muted); min-height: 34px; border-radius: var(--radius); flex: 1; }
+.seg button { background: transparent; color: var(--muted); min-height: 34px; border-radius: var(--radius); flex: 1; min-width: 0; padding-inline: var(--s-2); }
 .seg button:hover { color: var(--text); background: transparent; }
 .seg button[aria-selected=true] { background: var(--surface); color: var(--text); border-color: var(--border-strong); box-shadow: var(--shadow); }
 .empty { display: grid; justify-items: center; gap: var(--s-2); text-align: center; padding: var(--s-7) var(--s-4); color: var(--muted); }
@@ -225,7 +225,7 @@ main { max-width: 1200px; margin: 0 auto; padding: var(--s-5) var(--s-4) var(--s
 code.secret { display: block; word-break: break-all; background: var(--bg); border: 1px dashed var(--border-strong); padding: 10px 12px; border-radius: var(--radius); font-size: var(--fs-sm); }
 .copyrow { display: flex; gap: var(--s-2); align-items: stretch; }
 .copyrow code { flex: 1; min-width: 0; margin: 0; display: flex; align-items: center; background: var(--bg); border: 1px solid var(--border); padding: 0 12px; border-radius: var(--radius); min-height: 40px; overflow-wrap: anywhere; font-size: var(--fs-xs); }
-.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-3); }
+.themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); }
 .theme-opt { display: grid; gap: var(--s-2); padding: var(--s-2); min-height: 0; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: left; white-space: normal; justify-content: stretch; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .theme-opt:hover { background: var(--surface-2); }
 .theme-opt[aria-checked=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -233,7 +233,9 @@ code.secret { display: block; word-break: break-all; background: var(--bg); bord
 .theme-opt .sw i { display: block; height: 6px; border-radius: 3px; width: 60%; }
 .theme-opt .sw i + i { width: 36%; opacity: .5; }
 .theme-opt .sw u { display: block; height: 14px; width: 44%; text-decoration: none; }
-.theme-opt .nm { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 4px; font-size: var(--fs-sm); }
+.theme-opt, .theme-opt > * { min-width: 0; }
+@media (max-width: 400px) { .theme-opt .nm { font-size: var(--fs-xs); } }
+.theme-opt .nm { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: space-between; padding: 0 4px 4px; font-size: var(--fs-sm); }
 .invites { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .invites li { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .invites .meta { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); }
@@ -266,8 +268,18 @@ code.secret { display: block; word-break: break-all; background: var(--bg); bord
   .panel section { padding: var(--s-4); }
   .themes { gap: var(--s-2); }
   .theme-opt .sw { height: 64px; }
+  .seg { display: flex; }
+  .dl-card { padding: var(--s-3); }
   .grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+
+/* Small phones: let grid/flex children shrink instead of widening the page. */
+.panel > *, .stepper li, main > * { min-width: 0; }
+code { overflow-wrap: anywhere; }
+@media (max-width: 400px) {
+  .copyrow { flex-wrap: wrap; }
+  .copyrow code { flex-basis: 100%; }
 }

@@ -70,6 +70,7 @@
 
   /* ---------- hero ---------- */
   & .cx-hero { padding: 20px 16px 8px; display: grid; gap: 14px; }
+  & .cx-hero > * { min-width: 0; }
   & .cx-hero-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   & .cx-count { margin: 0; font: var(--display-style) 600 clamp(40px, 8vw, 72px)/0.95 var(--display); letter-spacing: -0.03em; text-transform: none; }
   & .cx-count span { font-size: 0.4em; font-weight: 400; color: var(--c-muted); letter-spacing: 0; }
@@ -197,8 +198,10 @@
 
   @media (max-width: 480px) {
     & .cx-controls { flex-wrap: nowrap; }
-    & .cx-seg button { padding: 8px 10px; }
+    & .cx-seg:not(.icons) { flex: 1; min-width: 0; }
+    & .cx-seg:not(.icons) button { flex: 1; justify-content: center; padding: 8px 4px; min-width: 0; font-size: 13px; }
     & .cx-seg.icons button { padding: 8px; }
+    & .cx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
   }
 
   @media (max-width: 719px) {

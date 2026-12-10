@@ -47,7 +47,7 @@ export default function Install(props: Props) {
                 <section>
                     <p className="note">
                         Ta collection au bout d’un raccourci clavier, avec la lecture Spotify.
-                        {props.version && <> <span className="badge accent">v{props.version}</span></>}
+                        {props.version && <> <span className="badge accent">v{props.version.replace(/^v/, "")}</span></>}
                     </p>
                     <div className="seg" role="tablist" aria-label="Système">
                         {(Object.keys(LABELS) as Os[]).map((o) => {
