@@ -30,6 +30,8 @@ interface Item {
   danger?: boolean;
   /** Miniature affichée à la place du carré (pochette Discogs). */
   thumb?: string | null;
+  /** Photo ronde (potes) ; à défaut, les initiales. */
+  avatar?: string;
   /** Groupe affiché en intertitre discret (Écoute, Collection, Réglages…). */
   group?: string;
   run: () => void;
@@ -390,6 +392,8 @@ const items = computed<Item[]>(() => {
         ...friends.value.map((f) => ({
           id: `friend-${f.handle}`,
           label: f.name,
+          thumb: f.avatar_url,
+          avatar: f.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase(),
           hint: [f.listening && `${f.listening.artist} · ${f.listening.title}`, f.unread && `${f.unread} non lu${f.unread > 1 ? "s" : ""}`, f.dnd && "ne pas déranger"].filter(Boolean).join(" · ") || undefined,
           keywords: f.handle,
           run: () => {
@@ -972,7 +976,8 @@ onMounted(() => {
             @mousemove="active = i"
             @click="c.run()"
           >
-          <img v-if="c.thumb" class="thumb" :src="c.thumb" alt="" loading="lazy" referrerpolicy="no-referrer" />
+          <img v-if="c.thumb" class="thumb" :class="{ avatar: c.avatar }" :src="c.thumb" alt="" loading="lazy" referrerpolicy="no-referrer" />
+          <span v-else-if="c.avatar" class="thumb avatar initials" aria-hidden="true">{{ c.avatar }}</span>
           <span v-else-if="mode === 'discogs'" class="thumb" />
           <span v-else class="sq">■</span>
           <span class="lbl">{{ c.label }}</span>
@@ -1144,6 +1149,16 @@ li {
 .sq {
   color: var(--ghost);
   font-size: 9px;
+}
+.thumb.avatar {
+  border-radius: 999px;
+}
+.thumb.initials {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 .thumb {
   width: 36px;
