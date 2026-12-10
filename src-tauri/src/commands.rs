@@ -643,3 +643,22 @@ pub async fn vinyl_plays(state: State<'_, AppState>, id: i64) -> Result<Option<s
     let Some(remote) = remote_of(&state)? else { return Ok(None) };
     remote.vinyl_plays(&state.http, id).await
 }
+
+/// Collections du compte (vide hors connexion au serveur : elles n'existent que là-bas).
+#[tauri::command]
+pub async fn list_collections(state: State<'_, AppState>) -> Result<Vec<CollectionInfo>, String> {
+    let Some(remote) = remote_of(&state)? else { return Ok(vec![]) };
+    remote.collections(&state.http).await
+}
+
+#[tauri::command]
+pub async fn create_collection(state: State<'_, AppState>, name: String, kind: String) -> Result<Vec<CollectionInfo>, String> {
+    let remote = remote_of(&state)?.ok_or("Les collections demandent un serveur Crate")?;
+    remote.create_collection(&state.http, &name, &kind).await
+}
+
+#[tauri::command]
+pub async fn set_vinyl_collections(state: State<'_, AppState>, id: i64, collection_ids: Vec<i64>) -> Result<Vinyl, String> {
+    let remote = remote_of(&state)?.ok_or("Les collections demandent un serveur Crate")?;
+    remote.set_collections(&state.http, id, &collection_ids).await?.ok_or_else(|| "Disque introuvable".into())
+}

@@ -1,10 +1,12 @@
 import { computed, reactive } from "vue";
-import { api, type NewVinyl, type SortKey, type Vinyl, type VinylUpdate, type VinylFilters } from "../lib/api";
+import { api, type CollectionInfo, type NewVinyl, type SortKey, type Vinyl, type VinylUpdate, type VinylFilters } from "../lib/api";
 
 const state = reactive({
   vinyls: [] as Vinyl[],
   /** Collection complète, sans filtre : facettes (décennies, genres) et statistiques. */
   all: [] as Vinyl[],
+  /** Collections du serveur (vide en mode local). */
+  collections: [] as CollectionInfo[],
   filters: { sort: "added_at" } as VinylFilters,
   loading: false,
   error: null as string | null,
@@ -17,11 +19,16 @@ export function useCollection() {
     state.loading = true;
     state.error = null;
     try {
-      const filtered = state.filters.decade != null || state.filters.genre != null;
-      [state.vinyls, state.all] = await Promise.all([
-        api.listVinyls(state.filters),
-        filtered ? api.listVinyls({ sort: state.filters.sort }) : Promise.resolve(null),
-      ]).then(([v, all]) => [v, all ?? v]);
+      const { collection, ...filters } = state.filters;
+      const filtered = filters.decade != null || filters.genre != null || collection != null;
+      const [vinyls, all, collections] = await Promise.all([
+        api.listVinyls(filters),
+        filtered ? api.listVinyls({ sort: filters.sort }) : Promise.resolve(null),
+        api.listCollections(),
+      ]);
+      state.vinyls = collection != null ? vinyls.filter((v) => v.collection_ids?.includes(collection)) : vinyls;
+      state.all = all ?? vinyls;
+      state.collections = collections;
     } catch (e) {
       state.error = String(e);
     } finally {
@@ -39,7 +46,7 @@ export function useCollection() {
     await load();
   }
 
-  async function setFilter(patch: Pick<VinylFilters, "decade" | "genre">) {
+  async function setFilter(patch: Pick<VinylFilters, "decade" | "genre" | "collection">) {
     Object.assign(state.filters, patch);
     await load();
   }
@@ -61,5 +68,16 @@ export function useCollection() {
     await load();
   }
 
-  return { state, count, load, setSearch, setSort, setFilter, add, update, remove };
+  /** Remplace les collections d'un disque ; un seul bac physique à la fois. */
+  async function setCollections(id: number, ids: number[]): Promise<void> {
+    await api.setVinylCollections(id, ids);
+    await load();
+  }
+
+  async function createCollection(name: string, kind: "physical" | "list"): Promise<CollectionInfo | undefined> {
+    state.collections = await api.createCollection(name, kind);
+    return state.collections.find((c) => c.name === name.trim());
+  }
+
+  return { state, count, load, setSearch, setSort, setFilter, add, update, remove, setCollections, createCollection };
 }

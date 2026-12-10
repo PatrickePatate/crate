@@ -140,6 +140,7 @@ impl Vinyl {
             condition: self.condition.clone(),
             notes: self.notes.clone(),
             added_at: self.created_at.to_string(),
+            collection_ids: Vec::new(),
         }
     }
 }

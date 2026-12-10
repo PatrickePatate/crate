@@ -5,7 +5,7 @@ use reqwest::{Client, Method};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::models::{NewVinylRecord, Vinyl, VinylFilters, VinylUpdate};
+use crate::models::{CollectionInfo, NewVinylRecord, Vinyl, VinylFilters, VinylUpdate};
 
 pub struct Remote {
     pub url: String,
@@ -119,6 +119,20 @@ impl Remote {
 
     pub async fn vinyl_plays(&self, http: &Client, id: i64) -> Result<Option<Value>, String> {
         self.send(http, Method::GET, &format!("/vinyls/{id}/plays"), None, None).await
+    }
+
+    pub async fn collections(&self, http: &Client) -> Result<Vec<CollectionInfo>, String> {
+        Ok(self.send(http, Method::GET, "/collections", None, None).await?.unwrap_or_default())
+    }
+
+    /// Crée une collection et renvoie la liste à jour.
+    pub async fn create_collection(&self, http: &Client, name: &str, kind: &str) -> Result<Vec<CollectionInfo>, String> {
+        Ok(self.send(http, Method::POST, "/collections", None, Some(json!({ "name": name, "kind": kind }))).await?.unwrap_or_default())
+    }
+
+    /// Remplace les collections d'un disque.
+    pub async fn set_collections(&self, http: &Client, id: i64, ids: &[i64]) -> Result<Option<Vinyl>, String> {
+        Ok(self.send(http, Method::PUT, &format!("/vinyls/{id}/collections"), None, Some(json!({ "collection_ids": ids }))).await?.map(|v| self.absolute(v)))
     }
 }
 

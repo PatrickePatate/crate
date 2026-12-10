@@ -23,6 +23,19 @@ pub struct Vinyl {
     pub condition: Option<String>,
     pub notes: Option<String>,
     pub added_at: String,
+    /// Collections du serveur qui contiennent ce disque (vide hors connexion).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collection_ids: Vec<i64>,
+}
+
+/// Une collection du serveur : bac physique ou liste.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CollectionInfo {
+    pub id: i64,
+    pub name: String,
+    pub kind: String,
+    pub is_favorites: bool,
+    pub count: usize,
 }
 
 /// Enregistrement complet inséré en base (données Discogs + champs perso).

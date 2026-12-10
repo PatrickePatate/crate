@@ -30,6 +30,21 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     Ok(Redirect::back())
 }
 
+/// Pour le client de bureau : 422 si le nom existe déjà, sinon la liste à jour.
+pub async fn store_api(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Json<Vec<CollectionView>>> {
+    let body: Value = request.json()?;
+    let name = clean_name(body["name"].as_str().unwrap_or_default())?;
+    let kind = clean_kind(body["kind"].as_str().unwrap_or("list"))?;
+    Collection::for_user(&user).await?;
+    if name_taken(&user, &name, None).await? {
+        laravel::abort!(422, "Ce nom existe déjà");
+    }
+    let position = Collection::query().filter(Collection::user_id.eq(user.id)).count().await? as i64;
+    Collection::create().user(&user).name(name).kind(kind).is_favorites(false).public(false).position(position).await?;
+
+    Ok(Json(Collection::views(&user).await?))
+}
+
 pub async fn update(Authenticated(user): Authenticated<User>, Params(id): Params<i64>, request: Request) -> laravel::Result<Redirect> {
     let body: Value = request.json()?;
     let mut collection = Collection::find_owned(&user, id).await?;

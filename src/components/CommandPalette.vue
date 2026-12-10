@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LINK_SOURCES } from "../lib/sources";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, type DiscogsSearchResult, type Play, type Settings, type SpotifyAlbum } from "../lib/api";
+import { api, type DiscogsSearchResult, type CollectionInfo, type Play, type Settings, type SpotifyAlbum, type Vinyl } from "../lib/api";
 import { ago } from "../composables/usePlays";
 import { checkForUpdate, installUpdate, pending as pendingUpdate } from "../composables/useUpdater";
 import { useCollection } from "../composables/useCollection";
@@ -34,7 +34,7 @@ interface Item {
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update" | "collections";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -52,7 +52,7 @@ const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spot
 const WALL_COLS = 4;
 const grp = (group: string, list: Item[]): Item[] => list.map((it) => ({ ...it, group }));
 
-const { state, load, add, update, remove, setSort, setFilter } = useCollection();
+const { state, load, add, update, remove, setSort, setFilter, setCollections, createCollection } = useCollection();
 const { currentId, focusedId, current } = useSelection();
 
 const query = ref("");
@@ -165,6 +165,32 @@ function addFromDiscogs(r: { id: number; title: string }) {
   });
 }
 
+/** Coche ou décoche une collection ; choisir un bac physique remplace l'ancien. */
+function toggleCollection(v: Vinyl, c: CollectionInfo) {
+  const ids = v.collection_ids ?? [];
+  const next = ids.includes(c.id)
+    ? ids.filter((id) => id !== c.id)
+    : [...ids.filter((id) => c.kind !== "physical" || state.collections.find((x) => x.id === id)?.kind !== "physical"), c.id];
+  attempt("Rangement…", () => setCollections(v.id, next));
+}
+
+function newCollection(v: Vinyl | null, name: string, kind: "physical" | "list") {
+  attempt("Création…", async () => {
+    const c = await createCollection(name, kind);
+    query.value = "";
+    if (v && c) await setCollections(v.id, [...(v.collection_ids ?? []).filter((id) => kind !== "physical" || state.collections.find((x) => x.id === id)?.kind !== "physical"), c.id]);
+  });
+}
+
+function addInto(r: { id: number; title: string }, c: CollectionInfo) {
+  attempt(`Ajout de ${r.title} dans ${c.name}…`, async () => {
+    const v = await add({ discogs_id: r.id });
+    await setCollections(v.id, [c.id]);
+    currentId.value = v.id;
+    setMode("commands");
+  });
+}
+
 function editField(f: Field) {
   field.value = f;
   setMode("field");
@@ -239,13 +265,17 @@ const sortAndFilters = computed<Item[]>(() => {
   const out: Item[] = (Object.keys(SORTS) as (keyof typeof SORTS)[])
     .filter((k) => k !== (f.sort ?? "added_at"))
     .map((k) => ({ id: `sort-${k}`, label: `Trier le bac par ${SORTS[k]}`, run: () => setSort(k) }));
-  if (f.decade != null || f.genre != null) {
+  const coll = state.collections.find((c) => c.id === f.collection);
+  if (f.decade != null || f.genre != null || coll) {
     out.unshift({
       id: "filter-clear",
       label: "Retirer les filtres",
-      hint: [f.decade && `années ${String(f.decade).slice(2)}`, f.genre].filter(Boolean).join(" · "),
-      run: () => setFilter({ decade: null, genre: null }),
+      hint: [coll?.name, f.decade && `années ${String(f.decade).slice(2)}`, f.genre].filter(Boolean).join(" · "),
+      run: () => setFilter({ decade: null, genre: null, collection: null }),
     });
+  }
+  for (const c of state.collections) {
+    if (c.id !== f.collection) out.push({ id: `coll-f-${c.id}`, label: `Ouvrir la collection : ${c.name}`, hint: `${c.count}`, keywords: "collection bac liste", run: () => setFilter({ collection: c.id }) });
   }
   for (const d of decades) {
     if (d !== f.decade) out.push({ id: `dec-${d}`, label: `Filtrer : années ${d}`, keywords: `decennie ${String(d).slice(2)}s`, run: () => setFilter({ decade: d }) });
@@ -319,6 +349,14 @@ const items = computed<Item[]>(() => {
               },
             }
           : { id: "pv-add", label: "Ajouter à ma collection", hint: "⏎", run: () => addFromDiscogs({ id: p.discogs_id, title: p.title }) },
+        ...(owned
+          ? []
+          : state.collections.map((c) => ({
+              id: `pv-into-${c.id}`,
+              label: `Ajouter dans « ${c.name} »`,
+              hint: c.kind === "physical" ? "bac" : undefined,
+              run: () => addInto({ id: p.discogs_id, title: p.title }, c),
+            }))),
         ...LINK_SOURCES.map((src) => ({
           id: `pv-src-${src.id}`,
           label: `Écouter sur ${src.name}`,
@@ -341,6 +379,26 @@ const items = computed<Item[]>(() => {
           setMode("commands");
         },
       }));
+    case "collections": {
+      if (!v) return [];
+      const q = query.value.trim();
+      const exists = state.collections.some((c) => c.name.toLowerCase() === q.toLowerCase());
+      return [
+        ...state.collections.map((c) => ({
+          id: `coll-${c.id}`,
+          label: `${v.collection_ids?.includes(c.id) ? "✓ " : ""}${c.name}`,
+          hint: [c.kind === "physical" ? "bac" : "liste", `${c.count}`].join(" · "),
+          run: () => toggleCollection(v, c),
+        })),
+        ...(q && !exists
+          ? [
+              { id: "coll-new-list", label: `Nouvelle liste « ${q} »`, hint: "⏎", run: () => newCollection(v, q, "list") },
+              { id: "coll-new-bac", label: `Nouveau bac « ${q} »`, hint: "physique", run: () => newCollection(v, q, "physical") },
+            ]
+          : []),
+        { id: "coll-back", label: "Retour au disque", hint: "Échap", run: () => setMode("commands") },
+      ];
+    }
     case "condition":
       return CONDITIONS.map((c) => ({
         id: `cond-${c}`,
@@ -428,6 +486,16 @@ const items = computed<Item[]>(() => {
               hideOverlay();
             }),
         })),
+        ...(state.collections.length
+          ? [
+              {
+                id: "collections",
+                label: "Ranger dans une collection",
+                hint: state.collections.filter((c) => v.collection_ids?.includes(c.id)).map((c) => c.name).join(", ") || "aucune",
+                run: () => setMode("collections"),
+              },
+            ]
+          : []),
         { id: "condition", label: `État du disque`, hint: v.condition ?? "non renseigné", run: () => setMode("condition") },
         ...(Object.keys(FIELDS) as Field[]).map((f) => ({
           id: `edit-${f}`,
@@ -557,6 +625,7 @@ const placeholder = computed(() => {
   if (mode.value === "wall") return "Filtrer par artiste, titre, label, année, genre…";
   if (mode.value === "confirm") return "Confirmer ?";
   if (mode.value === "spotifyAlbums") return "Filtrer les albums Spotify…";
+  if (mode.value === "collections") return "Choisir une collection, ou taper un nom pour en créer une…";
   return current.value ? `${current.value.artist} — ${current.value.title} · action ou autre disque…` : "Disque, commande ou recherche Discogs…";
 });
 
@@ -568,6 +637,7 @@ const panelTitle = computed(
       condition: "État",
       confirm: "Confirmation",
       spotifyAlbums: "Spotify / Albums",
+      collections: "Disque / Collections",
       spotifyId: "Réglages / Spotify",
       token: "Réglages / Discogs",
       field: FIELDS[field.value],

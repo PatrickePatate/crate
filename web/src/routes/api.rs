@@ -19,6 +19,7 @@ pub fn routes(route: &mut Router) {
 
         // Collections
         route.get("/collections", collections::index);
+        route.post("/collections", collections::store_api);
         route.put("/vinyls/{id}/collections", collections::assign_api);
 
         // Listening history

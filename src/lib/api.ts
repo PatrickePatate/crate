@@ -21,6 +21,16 @@ export interface Vinyl {
   condition: string | null;
   notes: string | null;
   added_at: string;
+  /** Collections du serveur qui contiennent le disque (absent hors connexion). */
+  collection_ids?: number[];
+}
+
+export interface CollectionInfo {
+  id: number;
+  name: string;
+  kind: "physical" | "list";
+  is_favorites: boolean;
+  count: number;
 }
 
 export interface DiscogsSearchResult {
@@ -51,6 +61,8 @@ export interface VinylFilters {
   artist?: string | null;
   decade?: number | null;
   genre?: string | null;
+  /** Filtré côté client : le serveur ne le reçoit pas. */
+  collection?: number | null;
   sort?: SortKey;
 }
 
@@ -126,6 +138,9 @@ export const api = {
   spotifyPlay: (id: number, track: number | null = null) => invoke<Vinyl>("spotify_play", { id, track }),
   recentPlays: (limit = 20) => invoke<Play[]>("recent_plays", { limit }),
   vinylPlays: (id: number) => invoke<PlayInfo | null>("vinyl_plays", { id }),
+  listCollections: () => invoke<CollectionInfo[]>("list_collections"),
+  createCollection: (name: string, kind: "physical" | "list") => invoke<CollectionInfo[]>("create_collection", { name, kind }),
+  setVinylCollections: (id: number, collectionIds: number[]) => invoke<Vinyl>("set_vinyl_collections", { id, collectionIds }),
   spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
   spotifyNowPlaying: () => invoke<NowPlaying | null>("spotify_now_playing"),
   discogsSearch: (query: string) => invoke<DiscogsSearchResult[]>("discogs_search", { query }),

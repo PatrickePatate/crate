@@ -108,3 +108,20 @@ async fn plays_are_owner_only_and_listed_newest_first(app: Application) -> larav
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_desktop_creates_collections_and_files_records(app: Application) -> laravel::Result<()> {
+    let me = user_with_token("me-token-0123456789").await?;
+    let record = create!(Vinyl::factory() { user: &me }).await?;
+    let token = "me-token-0123456789";
+
+    // Favoris + la nouvelle.
+    app.post("/api/collections").token(token).json(json!({ "name": "Bac 1", "kind": "physical" })).await.assert_ok().assert_json_count(2);
+    app.post("/api/collections").token(token).json(json!({ "name": "Bac 1", "kind": "physical" })).await.assert_unprocessable();
+
+    let id = app.get("/api/collections").token(token).await.json()[1]["id"].as_i64().unwrap();
+    app.put(&format!("/api/vinyls/{}/collections", record.id)).token(token).json(json!({ "collection_ids": [id] })).await.assert_ok().assert_json_path("collection_ids.0", id);
+    app.get("/api/vinyls").token(token).await.assert_json_path("0.collection_ids.0", id);
+
+    Ok(())
+}

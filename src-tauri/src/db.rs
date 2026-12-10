@@ -62,6 +62,7 @@ fn row_to_vinyl(row: &rusqlite::Row) -> rusqlite::Result<Vinyl> {
         condition: row.get("condition")?,
         notes: row.get("notes")?,
         added_at: row.get("added_at")?,
+        collection_ids: Vec::new(),
     })
 }
 
