@@ -7,11 +7,7 @@ Crate is a vinyl collection app with two parts:
 
 ## Current state
 - **Code:** everything is committed and pushed on `main`, up to `582438c`.
-- **Production:** `4f1a5d6` (the big feature commit) had **not finished deploying** when this was written. kiwi was still on `2489663`, and `/stats` returned 404. Check with:
-  ```bash
-  ssh root@kiwi 'cd /services/crate && git log -1 --oneline'
-  ```
-  If needed, redeploy (see below). Migrations `2026_12_11_*` run automatically when the container starts.
+- **Production:** deployed at `da8e9b5` with all the features. The 6 migrations `2026_12_11_*` ran at startup. `/stats`, `/friends` and `/wishlist` respond (redirecting to login when signed out), and so do the favicon and manifest.
 - **Desktop:** the local release binary was rebuilt (`src-tauri/target/release/crate`), and the system menu launcher points to it.
 - **Release:** v0.1.0 was published by GitHub Actions. v0.2.0 is not tagged yet; first set the secret (see "To do").
 
@@ -118,7 +114,7 @@ Crate is a vinyl collection app with two parts:
 
 ## To do / not checked
 1. **GitHub secret:** before tagging `v0.2.0`, add the contents of `~/.tauri/crate.key` as `TAURI_SIGNING_PRIVATE_KEY`. No password is needed.
-2. **Production:** confirm `4f1a5d6` or later is deployed, then test `/stats`, `/friends` and `/wishlist`.
+2. **Production:** the new pages haven't been checked while signed in on a real account yet.
 3. **Untested with a real Discogs token:** import, price refresh (`price_suggestions` needs seller settings, otherwise it falls back to the lowest price), and edition flags on real search results.
 4. **Not run in the app:** the desktop tray menu, updater, and listening history. They are only type-checked or compiled.
 5. **Friends page:** filtering by a friend's collections isn't done.
