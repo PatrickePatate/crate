@@ -347,15 +347,35 @@ pub fn play_body(album_id: &str, track: Option<u32>) -> Value {
     body
 }
 
-/// Titres likés : (uri, « Artiste — Titre »).
-pub fn map_saved_tracks(v: &Value) -> Vec<(String, String)> {
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+pub struct LikedTrack {
+    pub uri: String,
+    pub title: String,
+    pub artist: String,
+    pub image: Option<String>,
+}
+
+impl LikedTrack {
+    pub fn label(&self) -> String {
+        format!("{} — {}", self.artist, self.title)
+    }
+}
+
+/// Titres likés, du plus récent au plus ancien.
+pub fn map_saved_tracks(v: &Value) -> Vec<LikedTrack> {
     v["items"]
         .as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|i| {
                     let t = &i["track"];
-                    Some((t["uri"].as_str()?.to_string(), format!("{} — {}", t["artists"][0]["name"].as_str().unwrap_or(""), t["name"].as_str()?)))
+                    Some(LikedTrack {
+                        uri: t["uri"].as_str()?.to_string(),
+                        title: t["name"].as_str()?.to_string(),
+                        artist: t["artists"][0]["name"].as_str().unwrap_or("").to_string(),
+                        // La plus petite pochette suffit pour une ligne.
+                        image: t["album"]["images"].as_array().and_then(|im| im.last()).and_then(|im| im["url"].as_str()).map(String::from),
+                    })
                 })
                 .collect()
         })
@@ -445,7 +465,9 @@ mod tests {
     #[test]
     fn maps_saved_tracks() {
         let v = json!({ "items": [{ "track": { "uri": "spotify:track:1", "name": "So What", "artists": [{ "name": "Miles Davis" }] } }, { "track": null }] });
-        assert_eq!(map_saved_tracks(&v), vec![("spotify:track:1".into(), "Miles Davis — So What".into())]);
+        let t = map_saved_tracks(&v);
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].uri.as_str(), t[0].label(), t[0].image.clone()), ("spotify:track:1", "Miles Davis — So What".to_string(), None));
     }
 
     #[test]

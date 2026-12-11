@@ -111,6 +111,13 @@ export interface DeezerAlbum {
   total_tracks: number;
 }
 
+export interface LikedTrack {
+  uri: string;
+  title: string;
+  artist: string;
+  image: string | null;
+}
+
 export interface SpotifyAlbum {
   id: string;
   name: string;
@@ -166,8 +173,7 @@ export const api = {
   listCollections: () => invoke<CollectionInfo[]>("list_collections"),
   createCollection: (name: string, kind: "physical" | "list") => invoke<CollectionInfo[]>("create_collection", { name, kind }),
   setVinylCollections: (id: number, collectionIds: number[]) => invoke<Vinyl>("set_vinyl_collections", { id, collectionIds }),
-  /** [uri, « Artiste — Titre »] */
-  spotifyLiked: () => invoke<[string, string][]>("spotify_liked"),
+  spotifyLiked: () => invoke<LikedTrack[]>("spotify_liked"),
   spotifyPlayUri: (uri: string) => invoke<void>("spotify_play_uri", { uri }),
   spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
   getSocialStatus: () => invoke<SocialStatus | null>("get_social_status"),

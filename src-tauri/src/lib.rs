@@ -78,6 +78,7 @@ pub fn run() {
                 covers_dir,
                 spotify_token: Mutex::new(None),
                 spotify_liked: Mutex::new(vec![]),
+                spotify_liked_error: Mutex::new(None),
                 discogs_token: Mutex::new(None),
                 social: Mutex::new(social::Social::default()),
             });
@@ -231,7 +232,7 @@ pub fn run() {
 fn spawn_tray_now_playing(app: tauri::AppHandle, item: MenuItem<tauri::Wry>, liked: Submenu<tauri::Wry>) {
     tauri::async_runtime::spawn(async move {
         let mut last = String::new();
-        let (mut tick, mut shown_liked) = (0u32, Vec::<(String, String)>::new());
+        let (mut tick, mut shown_liked) = (0u32, Vec::<spotify::LikedTrack>::new());
         let mut presence = social::PresenceSync::default();
         loop {
             let state = app.state::<commands::AppState>();
@@ -240,11 +241,15 @@ fn spawn_tray_now_playing(app: tauri::AppHandle, item: MenuItem<tauri::Wry>, lik
             // Titres likés toutes les minutes (scope user-library-read : reconnecter Spotify si absent).
             if tick % 6 == 0 {
                 let cache = state.config_path.with_file_name("spotify_liked.json");
-                let fetched = commands::spotify_call(&state, reqwest::Method::GET, "/me/tracks?limit=15", None)
+                let fetched = commands::spotify_call(&state, reqwest::Method::GET, "/me/tracks?limit=50", None)
                     .await
-                    .ok()
-                    .flatten()
-                    .map(|v| spotify::map_saved_tracks(&v));
+                    .map_err(String::from);
+                let err = fetched.as_ref().err().cloned();
+                if let Some(e) = &err {
+                    eprintln!("titres likés : {e}");
+                }
+                state.spotify_liked_error.lock().map(|mut x| *x = err).ok();
+                let fetched = fetched.ok().map(|v| v.map(|v| spotify::map_saved_tracks(&v)).unwrap_or_default());
                 // Hors ligne ou token expiré : on garde le cache disque plutôt que vider le menu.
                 let tracks = match fetched {
                     Some(t) => {
@@ -260,8 +265,8 @@ fn spawn_tray_now_playing(app: tauri::AppHandle, item: MenuItem<tauri::Wry>, lik
                     for it in liked.items().unwrap_or_default() {
                         let _ = liked.remove(&it);
                     }
-                    for (uri, label) in &tracks {
-                        if let Ok(it) = MenuItem::with_id(&app, format!("liked:{uri}"), label, true, None::<&str>) {
+                    for t in tracks.iter().take(15) {
+                        if let Ok(it) = MenuItem::with_id(&app, format!("liked:{}", t.uri), t.label(), true, None::<&str>) {
                             let _ = liked.append(&it);
                         }
                     }

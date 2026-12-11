@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LINK_SOURCES, discogsUrl } from "../lib/sources";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, type DiscogsSearchResult, type CollectionInfo, type Friend, type Play, type SocialStatus, type Settings, type SpotifyAlbum, type DeezerAlbum, type DeezerStatus, type Vinyl } from "../lib/api";
+import { api, type DiscogsSearchResult, type CollectionInfo, type Friend, type Play, type SocialStatus, type Settings, type SpotifyAlbum, type DeezerAlbum, type DeezerStatus, type Vinyl, type LikedTrack } from "../lib/api";
 import { ago } from "../composables/usePlays";
 import { checkForUpdate, installUpdate, pending as pendingUpdate } from "../composables/useUpdater";
 import { useCollection } from "../composables/useCollection";
@@ -33,7 +33,7 @@ interface Item {
   run: () => void;
 }
 
-type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "deezerCreds" | "deezerAlbums" | "field" | "stats" | "shortcut" | "wall" | "preview" | "server" | "plays" | "update" | "collections" | "friends" | "chat" | "recoFriend" | "recoNote";
+type Mode = "commands" | "discogs" | "condition" | "confirm" | "spotifyAlbums" | "token" | "spotifyId" | "deezerCreds" | "deezerAlbums" | "field" | "stats" | "shortcut" | "wall" | "liked" | "preview" | "server" | "plays" | "update" | "collections" | "friends" | "chat" | "recoFriend" | "recoNote";
 
 const CONDITIONS = ["Mint (M)", "Near Mint (NM)", "Very Good Plus (VG+)", "Very Good (VG)", "Good Plus (G+)", "Good (G)", "Fair (F)", "Poor (P)"];
 type Field = "artist" | "title" | "year" | "label" | "purchase_date" | "notes";
@@ -47,7 +47,7 @@ const FIELDS: Record<Field, string> = {
 };
 const field = ref<Field>("notes");
 
-const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall", "preview", "plays", "update", "friends", "recoFriend"];
+const LIST_MODES: Mode[] = ["commands", "discogs", "condition", "confirm", "spotifyAlbums", "wall", "liked", "preview", "plays", "update", "friends", "recoFriend"];
 const WALL_COLS = 4;
 const grp = (group: string, list: Item[]): Item[] => list.map((it) => ({ ...it, group }));
 
@@ -70,7 +70,8 @@ const friends = ref<Friend[]>([]);
 const chatWith = ref<{ handle: string; name: string } | null>(null);
 const recoTo = ref<Friend | null>(null);
 const socialStatus = ref<SocialStatus | null>(null);
-const liked = ref<[string, string][]>([]);
+const liked = ref<LikedTrack[]>([]);
+const likedError = ref<string | null>(null);
 const busy = ref<string | null>(null);
 const error = ref<string | null>(null);
 const text = ref("");
@@ -498,6 +499,15 @@ const items = computed<Item[]>(() => {
         { id: "pv-back", label: "Retour aux résultats", hint: "Échap", run: back },
       ];
     }
+    case "liked":
+      return liked.value.map((t) => ({
+        id: `liked-${t.uri}`,
+        label: t.title,
+        hint: t.artist,
+        keywords: t.artist,
+        thumb: t.image,
+        run: () => attempt("…", () => api.spotifyPlayUri(t.uri)),
+      }));
     case "wall":
       return state.vinyls.map((x) => ({
         id: `wall-${x.id}`,
@@ -678,19 +688,21 @@ const items = computed<Item[]>(() => {
   const sources = contextual.filter((c) => c.id.startsWith("src-"));
   const deezerRecord = contextual.filter((c) => c.id.startsWith("dz-"));
   const record = contextual.filter((c) => !c.id.startsWith("src-") && !c.id.startsWith("dz-"));
-  const likedItems: Item[] = sp?.connected
-    ? liked.value.map(([uri, label]) => ({
-        id: `liked-${uri}`,
-        label: `Écouter ${label}`,
-        hint: "titre liké",
-        keywords: "like favori coeur",
-        run: () => attempt("…", () => api.spotifyPlayUri(uri)),
-      }))
-    : [];
+  const likedItems: Item[] =
+    sp?.connected && liked.value.length
+      ? [{ id: "liked", label: "Accéder aux titres likés", hint: `${liked.value.length} titres`, keywords: "spotify like favori coeur", run: () => setMode("liked") }]
+      : [];
+  if (sp?.connected && likedError.value) {
+    likedItems.push({
+      id: "liked-error",
+      label: "Titres likés indisponibles : reconnecter Spotify",
+      hint: likedError.value.includes("403") || likedError.value.toLowerCase().includes("scope") ? "autorisation manquante" : likedError.value,
+      keywords: "spotify like favori",
+      run: connectSpotify,
+    });
+  }
   return [
     ...grp("Lecture", transport),
-    ...grp("Spotify", [...listening, ...likedItems, ...spotifySettings]),
-    ...grp("Deezer", [...deezerRecord, ...deezerSettings]),
     ...grp("Écouter ailleurs", sources),
     ...grp("Disque", record),
     ...grp("Potes", social),
@@ -711,6 +723,8 @@ const items = computed<Item[]>(() => {
       { id: "plays", label: "Écoutes récentes", keywords: "historique", run: showPlays },
       { id: "stats", label: "Statistiques de la collection", hint: `${state.all.length} disques`, run: () => setMode("stats") },
     ]),
+    ...grp("Spotify", [...listening, ...likedItems, ...spotifySettings]),
+    ...grp("Deezer", [...deezerRecord, ...deezerSettings]),
     ...grp("Bac", sortAndFilters.value),
     ...grp("Discogs", [
       {
@@ -805,6 +819,7 @@ const placeholder = computed(() => {
   if (mode.value === "condition") return "État du disque…";
   if (mode.value === "preview") return preview.value ? `${preview.value.artist} — ${preview.value.title} · pas encore dans ta collection` : "";
   if (mode.value === "wall") return "Filtrer par artiste, titre, label, année, genre…";
+  if (mode.value === "liked") return "Filtrer par titre ou artiste…";
   if (mode.value === "confirm") return "Confirmer ?";
   if (mode.value === "deezerAlbums") return "Filtrer les albums Deezer…";
   if (mode.value === "spotifyAlbums") return "Filtrer les albums Spotify…";
@@ -830,6 +845,7 @@ const panelTitle = computed(
       field: FIELDS[field.value],
       stats: "Statistiques",
       wall: "Collection",
+      liked: "Spotify / Titres likés",
       preview: "Discogs / Aperçu",
       server: "Réglages / Serveur",
       shortcut: "Réglages / Raccourci",
@@ -972,7 +988,10 @@ function reset() {
   refreshSettings();
   refreshStatus().then(startPolling);
   void refreshDeezer();
-  api.spotifyLiked().then((l) => (liked.value = l)).catch(() => {});
+  api
+    .spotifyLiked()
+    .then((l) => ((liked.value = l), (likedError.value = null)))
+    .catch((e) => (likedError.value = String(e)));
   if (pendingUpdate.value && !updatePrompted) {
     updatePrompted = true;
     setMode("update");

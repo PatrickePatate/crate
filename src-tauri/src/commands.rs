@@ -17,8 +17,10 @@ pub struct AppState {
     pub covers_dir: PathBuf,
     /// Access token Spotify en mémoire (le refresh token, lui, est dans la config).
     pub spotify_token: Mutex<Option<(String, std::time::Instant)>>,
-    /// Derniers titres likés (uri, libellé), rafraîchis par la boucle de la barre système.
-    pub spotify_liked: Mutex<Vec<(String, String)>>,
+    /// Derniers titres likés, rafraîchis par la boucle de la barre système.
+    pub spotify_liked: Mutex<Vec<spotify::LikedTrack>>,
+    /// Dernière erreur de récupération des titres likés (scope manquant, etc.).
+    pub spotify_liked_error: Mutex<Option<String>>,
     /// Token Discogs partagé par le serveur, gardé le temps de la session (jamais écrit en local).
     pub discogs_token: Mutex<Option<String>>,
     /// Modes du compte et messages non lus, tels que vus au dernier rafraîchissement.
@@ -608,8 +610,12 @@ pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32
 }
 
 #[tauri::command]
-pub fn spotify_liked(state: State<'_, AppState>) -> Vec<(String, String)> {
-    state.spotify_liked.lock().map(|l| l.clone()).unwrap_or_default()
+pub fn spotify_liked(state: State<'_, AppState>) -> Result<Vec<spotify::LikedTrack>, String> {
+    let liked = state.spotify_liked.lock().map(|l| l.clone()).unwrap_or_default();
+    match state.spotify_liked_error.lock().ok().and_then(|e| e.clone()) {
+        Some(e) if liked.is_empty() => Err(e),
+        _ => Ok(liked),
+    }
 }
 
 #[tauri::command]
