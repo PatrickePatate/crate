@@ -23,6 +23,7 @@ use tauri_plugin_global_shortcut::ShortcutState;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
@@ -76,6 +77,7 @@ pub fn run() {
                 config_path,
                 covers_dir,
                 spotify_token: Mutex::new(None),
+                spotify_liked: Mutex::new(vec![]),
                 discogs_token: Mutex::new(None),
                 social: Mutex::new(social::Social::default()),
             });
@@ -85,14 +87,16 @@ pub fn run() {
 
             let playing = MenuItem::with_id(app, "playing", "Rien en lecture", false, None::<&str>)?;
             // Désactivés tant qu'aucun serveur n'est configuré (le rafraîchissement les active).
+            let liked = Submenu::with_id(app, "liked", "Titres likés", false)?;
             let friends = Submenu::with_id(app, "friends", "Potes", false)?;
             let incognito = CheckMenuItem::with_id(app, "incognito", "Incognito", false, false, None::<&str>)?;
             let dnd = CheckMenuItem::with_id(app, "dnd", "Ne pas déranger", false, false, None::<&str>)?;
-            app.manage(social::TrayItems { friends: friends.clone(), incognito: incognito.clone(), dnd: dnd.clone() });
+            app.manage(social::TrayItems { friends: friends.clone(), incognito: incognito.clone(), dnd: dnd.clone(), dot: Default::default() });
             let menu = Menu::with_items(
                 app,
                 &[
                     &playing,
+                    &liked,
                     &PredefinedMenuItem::separator(app)?,
                     &friends,
                     &incognito,
@@ -130,6 +134,15 @@ pub fn run() {
                             }
                         });
                     }
+                    id if id.starts_with("liked:") => {
+                        let (app, uri) = (app.clone(), id["liked:".len()..].to_string());
+                        tauri::async_runtime::spawn(async move {
+                            let state = app.state::<commands::AppState>();
+                            if let Err(e) = commands::spotify_start(&state, serde_json::json!({ "uris": [uri] })).await {
+                                eprintln!("titre liké : {}", String::from(e));
+                            }
+                        });
+                    }
                     id if id.starts_with("friend:") => {
                         if let Some(w) = app.get_webview_window("main") {
                             shortcut::show(&w);
@@ -155,7 +168,7 @@ pub fn run() {
                 })
                 .build(app)?;
             social::spawn_refresh(app.handle().clone());
-            spawn_tray_now_playing(app.handle().clone(), playing);
+            spawn_tray_now_playing(app.handle().clone(), playing, liked);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -194,6 +207,8 @@ pub fn run() {
             commands::spotify_find_albums,
             commands::spotify_play,
             commands::spotify_control,
+            commands::spotify_liked,
+            commands::spotify_play_uri,
             commands::spotify_now_playing,
             commands::deezer_status,
             commands::set_deezer_credentials,
@@ -213,14 +228,49 @@ pub fn run() {
 
 /// Keeps the tray menu's first line and tooltip in sync with what plays (Spotify, else the OS player),
 /// and publishes it to friends.
-fn spawn_tray_now_playing(app: tauri::AppHandle, item: MenuItem<tauri::Wry>) {
+fn spawn_tray_now_playing(app: tauri::AppHandle, item: MenuItem<tauri::Wry>, liked: Submenu<tauri::Wry>) {
     tauri::async_runtime::spawn(async move {
         let mut last = String::new();
+        let (mut tick, mut shown_liked) = (0u32, Vec::<(String, String)>::new());
         let mut presence = social::PresenceSync::default();
         loop {
             let state = app.state::<commands::AppState>();
             let np = commands::now_playing_any(&state).await;
             presence.push(&state, np.as_ref()).await;
+            // Titres likés toutes les minutes (scope user-library-read : reconnecter Spotify si absent).
+            if tick % 6 == 0 {
+                let cache = state.config_path.with_file_name("spotify_liked.json");
+                let fetched = commands::spotify_call(&state, reqwest::Method::GET, "/me/tracks?limit=15", None)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|v| spotify::map_saved_tracks(&v));
+                // Hors ligne ou token expiré : on garde le cache disque plutôt que vider le menu.
+                let tracks = match fetched {
+                    Some(t) => {
+                        if t != shown_liked {
+                            let _ = std::fs::write(&cache, serde_json::to_vec(&t).unwrap_or_default());
+                        }
+                        t
+                    }
+                    None if tick == 0 => std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default(),
+                    None => shown_liked.clone(),
+                };
+                if tracks != shown_liked {
+                    for it in liked.items().unwrap_or_default() {
+                        let _ = liked.remove(&it);
+                    }
+                    for (uri, label) in &tracks {
+                        if let Ok(it) = MenuItem::with_id(&app, format!("liked:{uri}"), label, true, None::<&str>) {
+                            let _ = liked.append(&it);
+                        }
+                    }
+                    let _ = liked.set_enabled(!tracks.is_empty());
+                    state.spotify_liked.lock().map(|mut l| l.clone_from(&tracks)).ok();
+                    shown_liked = tracks;
+                }
+            }
+            tick += 1;
             let unread = state.social.lock().map(|s| s.unread).unwrap_or(0);
             let line = match &np {
                 Some(n) if n.is_playing => format!("▶ {} — {}", n.artist, n.track),

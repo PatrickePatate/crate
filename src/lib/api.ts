@@ -166,6 +166,9 @@ export const api = {
   listCollections: () => invoke<CollectionInfo[]>("list_collections"),
   createCollection: (name: string, kind: "physical" | "list") => invoke<CollectionInfo[]>("create_collection", { name, kind }),
   setVinylCollections: (id: number, collectionIds: number[]) => invoke<Vinyl>("set_vinyl_collections", { id, collectionIds }),
+  /** [uri, « Artiste — Titre »] */
+  spotifyLiked: () => invoke<[string, string][]>("spotify_liked"),
+  spotifyPlayUri: (uri: string) => invoke<void>("spotify_play_uri", { uri }),
   spotifyControl: (action: SpotifyAction) => invoke<void>("spotify_control", { action }),
   getSocialStatus: () => invoke<SocialStatus | null>("get_social_status"),
   setSocialStatus: (s: Partial<SocialStatus>) => invoke<SocialStatus>("set_social_status", { incognito: s.incognito ?? null, dnd: s.dnd ?? null }),

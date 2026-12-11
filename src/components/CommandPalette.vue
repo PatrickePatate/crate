@@ -15,10 +15,6 @@ import { preview, useSelection } from "../composables/useSelection";
 import { THEMES, syncThemeFromServer, theme, type Theme } from "../composables/useTheme";
 
 import { control, hideOverlay, stopPolling, nowPlaying, refreshNowPlaying, refreshStatus, startPolling, status as spotify } from "../composables/useSpotify";
-const nextTheme = (): Theme => {
-  const all = Object.keys(THEMES) as Theme[];
-  return all[(all.indexOf(theme.value) + 1) % all.length];
-};
 
 interface Item {
   id: string;
@@ -74,6 +70,7 @@ const friends = ref<Friend[]>([]);
 const chatWith = ref<{ handle: string; name: string } | null>(null);
 const recoTo = ref<Friend | null>(null);
 const socialStatus = ref<SocialStatus | null>(null);
+const liked = ref<[string, string][]>([]);
 const busy = ref<string | null>(null);
 const error = ref<string | null>(null);
 const text = ref("");
@@ -679,11 +676,23 @@ const items = computed<Item[]>(() => {
       ]
     : [];
   const sources = contextual.filter((c) => c.id.startsWith("src-"));
-  const record = contextual.filter((c) => !c.id.startsWith("src-"));
+  const deezerRecord = contextual.filter((c) => c.id.startsWith("dz-"));
+  const record = contextual.filter((c) => !c.id.startsWith("src-") && !c.id.startsWith("dz-"));
+  const likedItems: Item[] = sp?.connected
+    ? liked.value.map(([uri, label]) => ({
+        id: `liked-${uri}`,
+        label: `Écouter ${label}`,
+        hint: "titre liké",
+        keywords: "like favori coeur",
+        run: () => attempt("…", () => api.spotifyPlayUri(uri)),
+      }))
+    : [];
   return [
-    ...grp("Écoute", [...listening, ...sources]),
-    ...grp("Disque", record),
     ...grp("Lecture", transport),
+    ...grp("Spotify", [...listening, ...likedItems, ...spotifySettings]),
+    ...grp("Deezer", [...deezerRecord, ...deezerSettings]),
+    ...grp("Écouter ailleurs", sources),
+    ...grp("Disque", record),
     ...grp("Potes", social),
     ...grp("Collections", switchCollections.value),
     ...grp(activeCollection.value ? `Dans « ${activeCollection.value.name} »` : "Collection", [
@@ -710,20 +719,17 @@ const items = computed<Item[]>(() => {
         hint: settings.value?.discogs_token_set ? "1 disque / s" : "token requis",
         run: importCollection,
       },
-    ]),
-    ...grp("Réglages", [
       {
         id: "token",
         label: "Réglages : token Discogs",
         hint: s?.discogs_token_set ? "configuré" : "à configurer",
         run: () => setMode("token"),
       },
-      {
-        id: "theme",
-        label: `Thème : passer en ${THEMES[nextTheme()]}`,
-        hint: THEMES[theme.value],
-        run: () => (theme.value = nextTheme()),
-      },
+    ]),
+    ...grp("Réglages", [
+      ...(Object.keys(THEMES) as Theme[])
+        .filter((t) => t !== theme.value)
+        .map((t) => ({ id: `theme-${t}`, label: `Thème : passer en ${THEMES[t]}`, hint: `actuel : ${THEMES[theme.value]}`, run: () => (theme.value = t) })),
       {
         id: "autostart",
         label: autostart.value ? "Réglages : ne plus lancer Crate à l'ouverture de session" : "Réglages : lancer Crate à l'ouverture de session",
@@ -734,9 +740,10 @@ const items = computed<Item[]>(() => {
             autostart.value = await api.getAutostart();
           }),
       },
-      ...spotifySettings,
-      ...deezerSettings,
       { id: "update", label: "Mettre à jour", hint: pendingUpdate.value ? `${pendingUpdate.value.version} disponible` : undefined, run: () => searchUpdate(false) },
+      { id: "shortcut", label: "Réglages : raccourci clavier", hint: s?.shortcut ?? undefined, run: () => setMode("shortcut") },
+    ]),
+    ...grp("Serveur", [
       { id: "server", label: "Réglages : serveur Crate", hint: serverUrl.value ?? "collection locale", run: () => setMode("server") },
       ...(serverUrl.value
         ? [
@@ -753,7 +760,6 @@ const items = computed<Item[]>(() => {
             },
           ]
         : []),
-      { id: "shortcut", label: "Réglages : raccourci clavier", hint: s?.shortcut ?? undefined, run: () => setMode("shortcut") },
     ]),
   ];
 });
@@ -966,6 +972,7 @@ function reset() {
   refreshSettings();
   refreshStatus().then(startPolling);
   void refreshDeezer();
+  api.spotifyLiked().then((l) => (liked.value = l)).catch(() => {});
   if (pendingUpdate.value && !updatePrompted) {
     updatePrompted = true;
     setMode("update");

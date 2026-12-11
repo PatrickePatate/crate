@@ -34,6 +34,7 @@ url = "2"
 tauri-plugin-autostart = "2"
 tokio = { version = "1", features = ["time", "macros", "rt"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+tauri-plugin-notification = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

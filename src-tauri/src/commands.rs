@@ -17,6 +17,8 @@ pub struct AppState {
     pub covers_dir: PathBuf,
     /// Access token Spotify en mémoire (le refresh token, lui, est dans la config).
     pub spotify_token: Mutex<Option<(String, std::time::Instant)>>,
+    /// Derniers titres likés (uri, libellé), rafraîchis par la boucle de la barre système.
+    pub spotify_liked: Mutex<Vec<(String, String)>>,
     /// Token Discogs partagé par le serveur, gardé le temps de la session (jamais écrit en local).
     pub discogs_token: Mutex<Option<String>>,
     /// Modes du compte et messages non lus, tels que vus au dernier rafraîchissement.
@@ -507,8 +509,21 @@ async fn spotify_access_token(state: &AppState, force_refresh: bool) -> Result<S
     Ok(tokens.access)
 }
 
+/// Lance la lecture ; sans appareil actif, sur l'ordinateur de préférence.
+pub(crate) async fn spotify_start(state: &AppState, body: serde_json::Value) -> Result<(), spotify::ApiError> {
+    match spotify_call(state, reqwest::Method::PUT, "/me/player/play", Some(body.clone())).await {
+        Err(spotify::ApiError::NoActiveDevice) => {
+            let devices = spotify_call(state, reqwest::Method::GET, "/me/player/devices", None).await?;
+            let device = devices.as_ref().and_then(spotify::pick_device).ok_or(spotify::ApiError::NoActiveDevice)?;
+            spotify_call(state, reqwest::Method::PUT, &format!("/me/player/play?device_id={device}"), Some(body)).await?;
+            Ok(())
+        }
+        other => other.map(|_| ()),
+    }
+}
+
 /// Appel API avec un nouvel essai après rafraîchissement si le token a été révoqué entre-temps.
-async fn spotify_call(
+pub(crate) async fn spotify_call(
     state: &AppState,
     method: reqwest::Method,
     path: &str,
@@ -581,20 +596,7 @@ pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32
         }
         None => None,
     };
-    let body = spotify::play_body(&album_id, track);
-    match spotify_call(&state, reqwest::Method::PUT, "/me/player/play", Some(body.clone())).await {
-        Err(spotify::ApiError::NoActiveDevice) => {
-            let devices = spotify_call(&state, reqwest::Method::GET, "/me/player/devices", None).await?;
-            let device = devices
-                .as_ref()
-                .and_then(spotify::pick_device)
-                .ok_or(spotify::ApiError::NoActiveDevice)?;
-            spotify_call(&state, reqwest::Method::PUT, &format!("/me/player/play?device_id={device}"), Some(body)).await?;
-        }
-        other => {
-            other?;
-        }
-    }
+    spotify_start(&state, spotify::play_body(&album_id, track)).await?;
     // Historique d'écoute : sans serveur ou hors ligne, on ignore l'erreur.
     if let Ok(Some(remote)) = remote_of(&state) {
         let http = state.http.clone();
@@ -603,6 +605,16 @@ pub async fn spotify_play(state: State<'_, AppState>, id: i64, track: Option<u32
         });
     }
     Ok(v)
+}
+
+#[tauri::command]
+pub fn spotify_liked(state: State<'_, AppState>) -> Vec<(String, String)> {
+    state.spotify_liked.lock().map(|l| l.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn spotify_play_uri(state: State<'_, AppState>, uri: String) -> Result<(), String> {
+    Ok(spotify_start(&state, serde_json::json!({ "uris": [uri] })).await?)
 }
 
 #[tauri::command]

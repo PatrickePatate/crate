@@ -21,6 +21,55 @@ pub struct TrayItems {
     pub friends: Submenu<Wry>,
     pub incognito: CheckMenuItem<Wry>,
     pub dnd: CheckMenuItem<Wry>,
+    /// Pastille affichée (None tant que rien n'a été dessiné).
+    pub dot: std::sync::Mutex<Option<Option<[u8; 3]>>>,
+}
+
+/// Pastille de l'icône : rouge en « ne pas déranger », bleue s'il y a des messages non lus.
+pub fn dot_color(dnd: bool, unread: i64) -> Option<[u8; 3]> {
+    if dnd {
+        Some([0xe5, 0x39, 0x35])
+    } else if unread > 0 {
+        Some([0x3b, 0x82, 0xf6])
+    } else {
+        None
+    }
+}
+
+/// Icône de la barre système, avec une pastille en bas à droite.
+pub fn tray_icon(dot: Option<[u8; 3]>) -> tauri::image::Image<'static> {
+    let base = tauri::image::Image::from_bytes(include_bytes!("../icons/tray/tray.png")).expect("icône de la barre système");
+    let (w, h) = (base.width() as i64, base.height() as i64);
+    let mut px = base.rgba().to_vec();
+    if let Some(c) = dot {
+        let r = w / 5;
+        let (cx, cy) = (w - r - 1, h - r - 1);
+        for y in 0..h {
+            for x in 0..w {
+                let d = (x - cx).pow(2) + (y - cy).pow(2);
+                let i = ((y * w + x) * 4) as usize;
+                if d <= r * r {
+                    px[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+                } else if d <= (r + 2) * (r + 2) {
+                    px[i + 3] = 0; // liseré transparent pour détacher la pastille
+                }
+            }
+        }
+    }
+    tauri::image::Image::new_owned(px, w as u32, h as u32)
+}
+
+/// Met la pastille à jour d'après l'état en cache.
+pub fn refresh_tray_icon(app: &AppHandle) {
+    let dot = app.state::<AppState>().social.lock().ok().and_then(|s| dot_color(s.status.dnd, s.unread));
+    let items = app.state::<TrayItems>();
+    let mut shown = items.dot.lock().unwrap();
+    if *shown != Some(dot) {
+        if let Some(tray) = app.tray_by_id("crate") {
+            let _ = tray.set_icon(Some(tray_icon(dot)));
+        }
+        *shown = Some(dot);
+    }
 }
 
 const HEARTBEAT: Duration = Duration::from_secs(60);
@@ -50,6 +99,7 @@ pub fn apply_status(app: &AppHandle, status: Status) {
     let items = app.state::<TrayItems>();
     let _ = items.incognito.set_checked(status.incognito);
     let _ = items.dnd.set_checked(status.dnd);
+    refresh_tray_icon(app);
 }
 
 #[derive(Default)]
@@ -85,6 +135,8 @@ impl PresenceSync {
 pub fn spawn_refresh(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut shown: Vec<String> = vec![];
+        // Non lus par pote au tour précédent (None au premier tour : pas de notification au lancement).
+        let mut seen: Option<std::collections::HashMap<String, i64>> = None;
         loop {
             let state = app.state::<AppState>();
             let items = app.state::<TrayItems>();
@@ -99,6 +151,14 @@ pub fn spawn_refresh(app: AppHandle) {
                     if let Ok(friends) = remote.friends(&state.http).await {
                         let unread = friends.iter().map(|f| f.unread).sum();
                         state.social.lock().map(|mut s| s.unread = unread).ok();
+                        if let Some(prev) = &seen {
+                            for f in friends.iter().filter(|f| f.unread > prev.get(&f.handle).copied().unwrap_or(0)) {
+                                use tauri_plugin_notification::NotificationExt;
+                                let _ = app.notification().builder().title(format!("Message de {}", f.name)).body(format!("{} non lu{}", f.unread, if f.unread > 1 { "s" } else { "" })).show();
+                            }
+                        }
+                        seen = Some(friends.iter().map(|f| (f.handle.clone(), f.unread)).collect());
+                        refresh_tray_icon(&app);
                         let labels: Vec<String> = friends.iter().map(|f| format!("{}\u{0}{}", f.handle, friend_label(f))).collect();
                         if labels != shown {
                             for it in items.friends.items().unwrap_or_default() {
@@ -122,7 +182,8 @@ pub fn spawn_refresh(app: AppHandle) {
                     let _ = items.friends.set_enabled(false);
                     let _ = items.incognito.set_enabled(false);
                     let _ = items.dnd.set_enabled(false);
-                    state.social.lock().map(|mut s| s.unread = 0).ok();
+                    state.social.lock().map(|mut s| { s.unread = 0; s.status.dnd = false; }).ok();
+                    refresh_tray_icon(&app);
                 }
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
@@ -144,6 +205,13 @@ mod tests {
             unread,
             listening: listening.then(|| Listening { artist: "Air".into(), title: "Alone".into(), album: None, source: "spotify".into(), at: "x".into() }),
         }
+    }
+
+    #[test]
+    fn dot_prefers_dnd_over_unread() {
+        assert_eq!(dot_color(false, 0), None);
+        assert_eq!(dot_color(false, 2), Some([0x3b, 0x82, 0xf6]));
+        assert_eq!(dot_color(true, 2), Some([0xe5, 0x39, 0x35]));
     }
 
     #[test]

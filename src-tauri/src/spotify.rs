@@ -21,7 +21,7 @@ pub const REGISTERED_REDIRECT_URI: &str = "http://127.0.0.1:43821/callback";
 pub fn redirect_uri(port: u16) -> String {
     format!("http://127.0.0.1:{port}/callback")
 }
-const SCOPES: &str = "user-read-playback-state user-modify-playback-state user-read-currently-playing";
+const SCOPES: &str = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-library-read";
 const API: &str = "https://api.spotify.com/v1";
 const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(180);
@@ -347,6 +347,21 @@ pub fn play_body(album_id: &str, track: Option<u32>) -> Value {
     body
 }
 
+/// Titres likés : (uri, « Artiste — Titre »).
+pub fn map_saved_tracks(v: &Value) -> Vec<(String, String)> {
+    v["items"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|i| {
+                    let t = &i["track"];
+                    Some((t["uri"].as_str()?.to_string(), format!("{} — {}", t["artists"][0]["name"].as_str().unwrap_or(""), t["name"].as_str()?)))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,6 +440,12 @@ mod tests {
         assert_eq!(track_position(&names, "Piste inconnue", 3), 3);
         let v = json!({"items": [{"name": "A"}, {"name": "B"}]});
         assert_eq!(map_track_names(&v), vec!["A".to_string(), "B".to_string()]);
+    }
+
+    #[test]
+    fn maps_saved_tracks() {
+        let v = json!({ "items": [{ "track": { "uri": "spotify:track:1", "name": "So What", "artists": [{ "name": "Miles Davis" }] } }, { "track": null }] });
+        assert_eq!(map_saved_tracks(&v), vec![("spotify:track:1".into(), "Miles Davis — So What".into())]);
     }
 
     #[test]
